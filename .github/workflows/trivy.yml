@@ -13,6 +13,9 @@ permissions:
 
 jobs:
   build:
+    # Other pull requests get the scan from the image_scan job in deploy-dev-and-test.yml.
+    # This condition is the inverse of the "build" job condition there.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.fork || contains(github.event.pull_request.labels.*.name, 'disable-deploy-test')
     permissions:
       contents: read
       security-events: write
