@@ -114,13 +114,13 @@ func expectedTransaction(transaction core.Transaction) core.Transaction {
 	case *core.InvokeTransaction:
 		expected := *v
 		expected.ProofFacts = nil
-		if v.Version.Is(0) {
+		if core.IsVersion(v.Version, 0) {
 			expected.Nonce = nil
 		}
 		return &expected
 	case *core.DeclareTransaction:
 		expected := *v
-		if v.Version.Is(0) {
+		if core.IsVersion(v.Version, 0) {
 			expected.Nonce = nil
 		}
 		return &expected
@@ -142,7 +142,7 @@ func expectedReceipt(
 	expected.ExecutionResources = &core.ExecutionResources{
 		TotalGasConsumed: servedGasConsumed(receipt.ExecutionResources),
 	}
-	if transaction.TxVersion().Is(3) {
+	if core.IsVersion(transaction.TxVersion(), 3) {
 		expected.FeeUnit = core.STRK
 	}
 	return &expected
@@ -281,7 +281,7 @@ func TestAdaptDeclareV3Transaction(t *testing.T) {
 	transaction, err := sn2core.AdaptTransaction(&response.Transaction)
 	require.NoError(t, err)
 	require.IsType(t, &core.DeclareTransaction{}, transaction)
-	require.True(t, transaction.TxVersion().Is(3))
+	require.True(t, core.IsVersion(transaction.TxVersion(), 3))
 
 	assertBlockRoundTrip(t, network, singleTransactionBlock(transaction))
 }

@@ -305,7 +305,8 @@ func (p *SequencerMempool) validate(userTxn *BroadcastedTransaction) error {
 			return fmt.Errorf("validation failed, existing nonce %s, but received nonce %s", &nonce, t.Nonce)
 		}
 	case *core.InvokeTransaction:
-		if t.TxVersion().Is(0) { // cant verify nonce since SenderAddress was only added in v1
+		// cant verify nonce since SenderAddress was only added in v1
+		if core.IsVersion(t.TxVersion(), 0) {
 			return fmt.Errorf("invoke v0 transactions not supported")
 		}
 		nonce, err := state.ContractNonce(t.SenderAddress)

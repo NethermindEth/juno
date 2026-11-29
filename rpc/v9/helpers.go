@@ -193,7 +193,7 @@ func (h *Handler) callAndLogErr(f func() error, msg string) {
 }
 
 func feeUnitFromTransactionVersion(version *core.TransactionVersion) FeeUnit {
-	if version.Is(3) {
+	if core.IsVersion(version, 3) {
 		return FRI
 	}
 

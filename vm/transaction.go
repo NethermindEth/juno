@@ -19,10 +19,10 @@ func marshalTxn(txn core.Transaction) (json.RawMessage, error) {
 		QueryBit bool                  `json:"query_bit"`
 		Txn      map[string]any        `json:"txn"`
 		TxnHash  *felt.TransactionHash `json:"txn_hash"`
-	}{Txn: make(map[string]any), QueryBit: version.HasQueryBit(), TxnHash: txn.Hash()}
+	}{Txn: make(map[string]any), QueryBit: core.HasQueryBit(version), TxnHash: txn.Hash()}
 
-	versionWithoutQueryBit := version.WithoutQueryBit()
-	t.Version = versionWithoutQueryBit.AsFelt()
+	versionWithoutQueryBit := core.WithoutQueryBit(version)
+	t.Version = (*felt.Felt)(&versionWithoutQueryBit)
 	switch txn.(type) {
 	case *core.InvokeTransaction:
 		txnAndQueryBit.Txn["Invoke"] = map[string]any{
@@ -122,7 +122,7 @@ func adaptTransaction(txn core.Transaction) *Transaction {
 	case *core.DeclareTransaction:
 		tx = &Transaction{
 			MaxFee:            t.MaxFee,
-			Version:           t.Version.AsFelt(),
+			Version:           (*felt.Felt)(t.Version),
 			Signature:         &t.TransactionSignature,
 			Nonce:             t.Nonce,
 			ClassHash:         t.ClassHash,
@@ -141,7 +141,7 @@ func adaptTransaction(txn core.Transaction) *Transaction {
 	case *core.InvokeTransaction:
 		tx = &Transaction{
 			MaxFee:             t.MaxFee,
-			Version:            t.Version.AsFelt(),
+			Version:            (*felt.Felt)(t.Version),
 			Signature:          &t.TransactionSignature,
 			Nonce:              t.Nonce,
 			CallData:           &t.CallData,
@@ -150,7 +150,7 @@ func adaptTransaction(txn core.Transaction) *Transaction {
 			EntryPointSelector: t.EntryPointSelector,
 		}
 
-		if t.Version.Is(3) {
+		if core.IsVersion(t.Version, 3) {
 			tx.ResourceBounds = new(adaptResourceBounds(t.ResourceBounds))
 			tx.Tip = felt.NewFromUint64[felt.Felt](t.Tip)
 			tx.PaymasterData = nilToZero(t.PaymasterData)
@@ -165,14 +165,14 @@ func adaptTransaction(txn core.Transaction) *Transaction {
 	case *core.DeployTransaction:
 		return &Transaction{
 			ClassHash:           t.ClassHash,
-			Version:             t.Version.AsFelt(),
+			Version:             (*felt.Felt)(t.Version),
 			ContractAddressSalt: t.ContractAddressSalt,
 			ConstructorCallData: &t.ConstructorCallData,
 			ContractAddress:     t.ContractAddress,
 		}
 	case *core.L1HandlerTransaction:
 		return &Transaction{
-			Version:            t.Version.AsFelt(),
+			Version:            (*felt.Felt)(t.Version),
 			Nonce:              t.Nonce,
 			ContractAddress:    t.ContractAddress,
 			EntryPointSelector: t.EntryPointSelector,
@@ -181,7 +181,7 @@ func adaptTransaction(txn core.Transaction) *Transaction {
 	case *core.DeployAccountTransaction:
 		tx = &Transaction{
 			MaxFee:              t.MaxFee,
-			Version:             t.Version.AsFelt(),
+			Version:             (*felt.Felt)(t.Version),
 			Signature:           &t.TransactionSignature,
 			Nonce:               t.Nonce,
 			ContractAddressSalt: t.ContractAddressSalt,

@@ -322,7 +322,7 @@ func TestTransaction(t *testing.T) {
 		assert.Equal(t, felt.Slice[felt.Felt](*responseTx.CallData), invokeTx.CallData)
 		assert.Equal(t, *responseTx.Signature, invokeTx.Signature())
 		assert.Equal(t, responseTx.MaxFee, invokeTx.MaxFee)
-		assert.Equal(t, responseTx.Version, invokeTx.Version.AsFelt())
+		assert.Equal(t, responseTx.Version, (*felt.Felt)(invokeTx.Version))
 	})
 
 	t.Run("deploy transaction", func(t *testing.T) {
@@ -352,7 +352,7 @@ func TestTransaction(t *testing.T) {
 			felt.Slice[felt.Felt](*responseTx.ConstructorCallData),
 			deployTx.ConstructorCallData,
 		)
-		assert.Equal(t, responseTx.Version, deployTx.Version.AsFelt())
+		assert.Equal(t, responseTx.Version, (*felt.Felt)(deployTx.Version))
 	})
 
 	t.Run("deploy account transaction", func(t *testing.T) {
@@ -382,7 +382,7 @@ func TestTransaction(t *testing.T) {
 			felt.Slice[felt.Felt](*responseTx.ConstructorCallData),
 			deployAccountTx.ConstructorCallData,
 		)
-		assert.Equal(t, responseTx.Version, deployAccountTx.Version.AsFelt())
+		assert.Equal(t, responseTx.Version, (*felt.Felt)(deployAccountTx.Version))
 		assert.Equal(t, responseTx.MaxFee, deployAccountTx.MaxFee)
 		assert.Equal(t, *responseTx.Signature, deployAccountTx.Signature())
 		assert.Equal(t, responseTx.Nonce, deployAccountTx.Nonce)
@@ -408,7 +408,7 @@ func TestTransaction(t *testing.T) {
 
 		assert.Equal(t, responseTx.Hash, declareTx.Hash())
 		assert.Equal(t, responseTx.SenderAddress, declareTx.SenderAddress)
-		assert.Equal(t, responseTx.Version, declareTx.Version.AsFelt())
+		assert.Equal(t, responseTx.Version, (*felt.Felt)(declareTx.Version))
 		assert.Equal(t, responseTx.Nonce, declareTx.Nonce)
 		assert.Equal(t, responseTx.MaxFee, declareTx.MaxFee)
 		assert.Equal(t, *responseTx.Signature, declareTx.Signature())
@@ -438,7 +438,7 @@ func TestTransaction(t *testing.T) {
 		assert.Equal(t, responseTx.EntryPointSelector, l1HandlerTx.EntryPointSelector)
 		assert.Equal(t, responseTx.Nonce, l1HandlerTx.Nonce)
 		assert.Equal(t, felt.Slice[felt.Felt](*responseTx.CallData), l1HandlerTx.CallData)
-		assert.Equal(t, responseTx.Version, l1HandlerTx.Version.AsFelt())
+		assert.Equal(t, responseTx.Version, (*felt.Felt)(l1HandlerTx.Version))
 	})
 }
 

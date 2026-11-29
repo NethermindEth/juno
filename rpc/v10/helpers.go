@@ -213,7 +213,7 @@ func (h *Handler) stateByBlockID(
 }
 
 func feeUnitFromTransactionVersion(version *core.TransactionVersion) FeeUnit {
-	if version.Is(3) {
+	if core.IsVersion(version, 3) {
 		return FRI
 	}
 
