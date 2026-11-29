@@ -176,54 +176,48 @@ func readFeltPtrSlice(r *cursor.Cursor, dst *[]*limbs) error {
 	return nil
 }
 
-// readFeltMap reads a map from felt to felt, or null as nil, with nothing allocated but the map and
-// one array for its values.
-//
-//nolint:gocritic // dst is given the map made here when there is none
-func readFeltMap[K, V ~limbs](r *cursor.Cursor, dst *map[K]*V) error {
-	var spare []V
-	return readFeltMapFrom(r, dst, &spare, 0)
-}
+// The felt maps are read with the runtime's map calls, given the map's type, so one reader serves
+// every kind of felt. Every kind has the layout of limbs, so a key is read into the Cursor's room for
+// one and copied into the map, and a value is read into the map or into a shared array of limbs.
 
-// readFeltMapFrom is readFeltMap taking the values from spare, which it refills when it runs out.
-//
-//nolint:gocritic // dst is given the map made here when there is none
-func readFeltMapFrom[K, V ~limbs](
-	r *cursor.Cursor, dst *map[K]*V, spare *[]V, extra int,
-) error {
+// readFeltMap reads a map from felts to felt pointers, or null as nil, into the map of type mapType
+// at dst. The values come from spare, which is refilled with room for one value per entry left and
+// extra more, so nothing else is allocated but the map.
+func readFeltMap(r *cursor.Cursor, mapType *runtimeType, dst unsafe.Pointer, spare *[]limbs, extra int) error {
 	if r.Null() {
-		*dst = nil
+		*(*unsafe.Pointer)(dst) = nil
 		return nil
 	}
 	count, err := r.MapLen()
 	if err != nil {
 		return err
 	}
-	out := make(map[K]*V, count)
+	out := makemap(mapType, count)
+	key := (*limbs)(r.Scratch())
 	for left := count; left > 0; left-- {
-		var key K
-		if err := r.Limbs((*limbs)(unsafe.Pointer(&key))); err != nil {
+		if err := r.Limbs(key); err != nil {
 			return err
 		}
+		slot := (*unsafe.Pointer)(mapassign(mapType, out, unsafe.Pointer(key)))
 		if r.Null() {
-			out[key] = nil
+			*slot = nil
 			continue
 		}
 		value := nextFelt(spare, left+extra)
-		if err := r.Limbs((*limbs)(unsafe.Pointer(value))); err != nil {
+		if err := r.Limbs(value); err != nil {
 			return err
 		}
-		out[key] = value
+		*slot = unsafe.Pointer(value)
 	}
 	r.Leave()
-	*dst = out
+	*(*unsafe.Pointer)(dst) = out
 	return nil
 }
 
 // nextFelt returns a zero felt from the front of spare, which it refills when it is empty.
-func nextFelt[V any](spare *[]V, want int) *V {
+func nextFelt(spare *[]limbs, want int) *limbs {
 	if len(*spare) == 0 {
-		grown := slices.Grow([]V(nil), want)
+		grown := slices.Grow([]limbs(nil), want)
 		*spare = grown[:cap(grown)]
 	}
 	value := &(*spare)[0]
@@ -231,63 +225,57 @@ func nextFelt[V any](spare *[]V, want int) *V {
 	return value
 }
 
-// readStorageDiffs reads a map from contract address to its map of storage updates.
-//
-//nolint:gocritic // dst is given the map made here when there is none
-func readStorageDiffs[K, V ~limbs](r *cursor.Cursor, dst *map[K]map[K]*V) error {
+// readStorageDiffs reads a map from felts to the maps readFeltMap reads, such as the storage
+// updates of each contract, or null as nil. The inner maps take their values from shared arrays,
+// each sized for at least one value per map still to come.
+func readStorageDiffs(r *cursor.Cursor, mapType, innerType *runtimeType, dst unsafe.Pointer) error {
 	if r.Null() {
-		*dst = nil
+		*(*unsafe.Pointer)(dst) = nil
 		return nil
 	}
 	count, err := r.MapLen()
 	if err != nil {
 		return err
 	}
-	out := make(map[K]map[K]*V, count)
-	// The inner maps take their values from shared arrays, each sized for at least one
-	// value per map still to come.
-	var spare []V
+	out := makemap(mapType, count)
+	var spare []limbs
+	key := (*limbs)(r.Scratch())
 	for ; count > 0; count-- {
-		var key K
-		if err := r.Limbs((*limbs)(unsafe.Pointer(&key))); err != nil {
+		if err := r.Limbs(key); err != nil {
 			return err
 		}
-		var value map[K]*V
-		if err := readFeltMapFrom(r, &value, &spare, count-1); err != nil {
+		// The inner map is read straight into the outer one, which does not grow meanwhile.
+		slot := mapassign(mapType, out, unsafe.Pointer(key))
+		if err := readFeltMap(r, innerType, slot, &spare, count-1); err != nil {
 			return err
 		}
-		out[key] = value
 	}
 	r.Leave()
-	*dst = out
+	*(*unsafe.Pointer)(dst) = out
 	return nil
 }
 
-// readFeltValueMap reads a map from felt to felt held by value, or null as nil.
-//
-//nolint:gocritic // dst is given the map made here when there is none
-func readFeltValueMap[K, V ~limbs](r *cursor.Cursor, dst *map[K]V) error {
+// readFeltValueMap reads a map from felts to felts held by value, or null as nil.
+func readFeltValueMap(r *cursor.Cursor, mapType *runtimeType, dst unsafe.Pointer) error {
 	if r.Null() {
-		*dst = nil
+		*(*unsafe.Pointer)(dst) = nil
 		return nil
 	}
 	count, err := r.MapLen()
 	if err != nil {
 		return err
 	}
-	out := make(map[K]V, count)
+	out := makemap(mapType, count)
+	key := (*limbs)(r.Scratch())
 	for ; count > 0; count-- {
-		var key K
-		if err := cursor.Felt(r, &key); err != nil {
+		if err := r.Limbs(key); err != nil {
 			return err
 		}
-		var value V
-		if err := cursor.Felt(r, &value); err != nil {
+		if err := r.Limbs((*limbs)(mapassign(mapType, out, unsafe.Pointer(key)))); err != nil {
 			return err
 		}
-		out[key] = value
 	}
 	r.Leave()
-	*dst = out
+	*(*unsafe.Pointer)(dst) = out
 	return nil
 }

@@ -14,9 +14,6 @@ import (
 // value of the type it was planned for, and returns the bytes after the item.
 type rootReader = func(data []byte, dst unsafe.Pointer) (rest []byte, err error)
 
-// feltEncoded are the types that RegisterFelt declared as written as a felt, or a slice of felts.
-var feltEncoded = map[reflect.Type]bool{}
-
 // special are the types that a reader written for them reads, before any rule applies.
 var special = map[reflect.Type]fieldReader{
 	reflect.TypeFor[[]int](): asFieldReader(readInts),
@@ -24,7 +21,7 @@ var special = map[reflect.Type]fieldReader{
 
 // isSpecial reports whether a reader written for t reads it.
 func isSpecial(t reflect.Type) bool {
-	_, ok := specialReader(t)
+	_, ok := special[t]
 	return ok
 }
 

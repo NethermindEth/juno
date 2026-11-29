@@ -12,6 +12,7 @@ import (
 	"strings"
 	"unsafe"
 
+	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/utils/cbor/internal/cursor"
 )
 
@@ -255,10 +256,35 @@ func ownEncoding(t reflect.Type) bool {
 	return false
 }
 
-// isFelt reports whether t is stored as a felt, which is an array of four uint64.
+// generic is a generic type, as its package and its name without type arguments.
+type generic struct{ pkg, name string }
+
+// genericOf returns the generic type that t instantiates, or the zero generic if there is none.
+func genericOf(t reflect.Type) generic {
+	name, _, ok := strings.Cut(t.Name(), "[")
+	if !ok {
+		return generic{}
+	}
+	return generic{pkg: t.PkgPath(), name: name}
+}
+
+// Every felt kind is a felt.Typed, and every slice of them that writes itself a felt.Slice. Both
+// write a felt, or an array of felts, whatever the kind.
+var (
+	feltKind  = genericOf(reflect.TypeFor[felt.Felt]())
+	feltSlice = genericOf(reflect.TypeFor[felt.Slice[felt.Felt]]())
+)
+
+// isFelt reports whether t is stored as a felt, which is an array of four uint64. A type that
+// decodes itself is one only if it is a felt kind.
 func isFelt(t reflect.Type) bool {
 	return t.Kind() == reflect.Array && t.Len() == cursor.Limbs && t.Elem().Kind() == reflect.Uint64 &&
-		(declaredFelt(t) || !ownEncoding(t))
+		(genericOf(t) == feltKind || !ownEncoding(t))
+}
+
+// isFeltSlice reports whether t is stored as an array of felts.
+func isFeltSlice(t reflect.Type) bool {
+	return t.Kind() == reflect.Slice && isFelt(t.Elem()) && (genericOf(t) == feltSlice || !ownEncoding(t))
 }
 
 // selfReadStruct reports whether t is a struct, or a pointer to one, that reads itself.
@@ -273,7 +299,7 @@ func selfReadStruct(t reflect.Type) bool {
 //
 //nolint:gocyclo // a list of independent rules, one branch each
 func (p *planner) reader(t reflect.Type, path string) fieldReader {
-	if read, ok := specialReader(t); ok {
+	if read, ok := special[t]; ok {
 		return read
 	}
 	if read := feltReader(t); read != nil {
@@ -335,7 +361,7 @@ func scalarReader(t reflect.Type) fieldReader {
 	return nil
 }
 
-// feltReader returns the reader of a felt, or of pointers to or slices of them.
+// feltReader returns the reader of a felt, or of pointers to, slices of or maps of them.
 func feltReader(t reflect.Type) fieldReader {
 	switch {
 	case isFelt(t):
@@ -343,13 +369,36 @@ func feltReader(t reflect.Type) fieldReader {
 	case t.Kind() == reflect.Pointer && isFelt(t.Elem()):
 		// Every felt type has the layout and the pointer-free memory of a felt.Felt.
 		return asFieldReader(readFelt)
-	case t.Kind() == reflect.Slice && isFelt(t.Elem()) && (declaredFelt(t) || !ownEncoding(t)):
+	case isFeltSlice(t):
 		return asFieldReader(readFeltSlice)
-	case t.Kind() == reflect.Slice && t.Elem().Kind() == reflect.Pointer &&
-		isFelt(t.Elem().Elem()) && !ownEncoding(t):
+	case t.Kind() == reflect.Slice && isFeltPtr(t.Elem()) && !ownEncoding(t):
 		return asFieldReader(readFeltPtrSlice)
+	case t.Kind() != reflect.Map || ownEncoding(t) || !isFelt(t.Key()):
+		return nil
+	}
+	mapType := runtimeTypeOf(t)
+	switch value := t.Elem(); {
+	case isFelt(value):
+		return func(r *cursor.Cursor, dst unsafe.Pointer) error {
+			return readFeltValueMap(r, mapType, dst)
+		}
+	case isFeltPtr(value):
+		return func(r *cursor.Cursor, dst unsafe.Pointer) error {
+			var spare []limbs
+			return readFeltMap(r, mapType, dst, &spare, 0)
+		}
+	case value.Kind() == reflect.Map && !ownEncoding(value) && isFelt(value.Key()) && isFeltPtr(value.Elem()):
+		innerType := runtimeTypeOf(value)
+		return func(r *cursor.Cursor, dst unsafe.Pointer) error {
+			return readStorageDiffs(r, mapType, innerType, dst)
+		}
 	}
 	return nil
+}
+
+// isFeltPtr reports whether t is a pointer to a felt.
+func isFeltPtr(t reflect.Type) bool {
+	return t.Kind() == reflect.Pointer && isFelt(t.Elem())
 }
 
 // pointerReader returns the reader of the pointer type t, with null as nil.
@@ -505,7 +554,7 @@ func scalarOp(t reflect.Type) op {
 	switch {
 	case t.Kind() == reflect.Pointer && isFelt(t.Elem()):
 		return opFelt
-	case t.Kind() == reflect.Slice && isFelt(t.Elem()) && (declaredFelt(t) || !ownEncoding(t)):
+	case isFeltSlice(t):
 		return opFeltSlice
 	case ownEncoding(t):
 		return opCall
