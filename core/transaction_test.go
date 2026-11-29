@@ -282,16 +282,16 @@ func TestTransactionVersion(t *testing.T) {
 	f := felt.NewUnsafeFromString[felt.Felt]("0x100000000000000000000000000000002")
 	v := (*core.TransactionVersion)(f)
 
-	assert.True(t, v.HasQueryBit())
-	assert.True(t, v.Is(2))
-	assert.False(t, v.Is(1))
-	assert.False(t, v.Is(0))
+	assert.True(t, core.HasQueryBit(v))
+	assert.True(t, core.IsVersion(v, 2))
+	assert.False(t, core.IsVersion(v, 1))
+	assert.False(t, core.IsVersion(v, 0))
 
-	withoutQBit := v.WithoutQueryBit()
-	assert.False(t, withoutQBit.HasQueryBit())
-	assert.True(t, withoutQBit.Is(2))
-	assert.False(t, withoutQBit.Is(1))
-	assert.False(t, withoutQBit.Is(0))
+	withoutQBit := core.WithoutQueryBit(v)
+	assert.False(t, core.HasQueryBit(&withoutQBit))
+	assert.True(t, core.IsVersion(&withoutQBit, 2))
+	assert.False(t, core.IsVersion(&withoutQBit, 1))
+	assert.False(t, core.IsVersion(&withoutQBit, 0))
 }
 
 func TestMessageHash(t *testing.T) {

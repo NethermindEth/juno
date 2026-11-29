@@ -58,12 +58,12 @@ func adaptDeclareTransaction(
 
 	missingField := signature
 	switch {
-	case version.Is(0):
-	case version.Is(1):
+	case core.IsVersion(version, 0):
+	case core.IsVersion(version, 1):
 		missingField = cmp.Or(missingField, senderAddress, classHash, maxFee, nonce)
-	case version.Is(2):
+	case core.IsVersion(version, 2):
 		missingField = cmp.Or(missingField, senderAddress, classHash, compiledClassHash, maxFee, nonce)
-	case version.Is(3):
+	case core.IsVersion(version, 3):
 		missingField = cmp.Or(
 			missingField,
 			senderAddress,
@@ -145,9 +145,9 @@ func adaptDeployAccountTransaction(
 
 	missingField := cmp.Or(signature, classHash, salt, nonce)
 	switch {
-	case version.Is(1):
+	case core.IsVersion(version, 1):
 		missingField = cmp.Or(missingField, maxFee)
-	case version.Is(3):
+	case core.IsVersion(version, 3):
 		missingField = cmp.Or(missingField, resourceBounds)
 	default:
 		return nil, unknownVersionError(version)
@@ -192,11 +192,11 @@ func adaptInvokeTransaction(
 
 	missingField := cmp.Or(callData, signature)
 	switch {
-	case version.Is(0):
+	case core.IsVersion(version, 0):
 		missingField = cmp.Or(missingField, contractAddress, entryPointSelector, maxFee)
-	case version.Is(1):
+	case core.IsVersion(version, 1):
 		missingField = cmp.Or(missingField, senderAddress, maxFee, nonce)
-	case version.Is(3):
+	case core.IsVersion(version, 3):
 		missingField = cmp.Or(missingField, senderAddress, nonce, resourceBounds)
 	default:
 		return nil, unknownVersionError(version)

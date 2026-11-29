@@ -887,7 +887,7 @@ func TestBlockWithTxsV013(t *testing.T) {
 			{
 				Hash:               tx.Hash(),
 				Type:               rpc.TxnInvoke,
-				Version:            tx.Version.AsFelt(),
+				Version:            (*felt.Felt)(tx.Version),
 				Nonce:              tx.Nonce,
 				MaxFee:             tx.MaxFee,
 				ContractAddress:    tx.ContractAddress,
