@@ -937,15 +937,29 @@ func (n *Node) StartService(
 	wg *conc.WaitGroup, ctx context.Context, cancel context.CancelFunc, s service.Service,
 ) {
 	wg.Go(func() {
-		// Immediately acknowledge panicing services by shutting down the node
-		// Without the deffered cancel(), we would have to wait for user to hit Ctrl+C
-		defer cancel()
+		// Shut down the node when a service returns an error, panics or calls
+		// runtime.Goexit. Without the deferred cancel(), we would have to wait
+		// for the user to hit Ctrl+C. A service that returns nil only stops itself.
+		finished := false
+		defer func() {
+			if !finished {
+				cancel()
+			}
+		}()
+
 		if err := s.Run(ctx); err != nil {
 			n.logger.Error(
 				"Service error",
 				zap.String("name", reflect.TypeOf(s).String()),
 				zap.Error(err),
 			)
+			return
+		}
+		finished = true
+
+		// A nil return during shutdown is expected. Before shutdown it is worth a warning.
+		if ctx.Err() == nil {
+			n.logger.Warn("Service finished", zap.String("name", reflect.TypeOf(s).String()))
 		}
 	})
 }
