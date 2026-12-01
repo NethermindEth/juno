@@ -119,7 +119,7 @@ func Receipt(fee *felt.Felt, txn core.Transaction,
 ) core.TransactionReceipt {
 	// Determine fee unit based on transaction version
 	feeUnit := core.WEI
-	if core.IsVersion(txn.TxVersion(), 3) {
+	if core.TransactionVersionIs(txn.TxVersion(), 3) {
 		feeUnit = core.STRK
 	}
 

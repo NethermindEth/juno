@@ -14,15 +14,18 @@ import (
 // the query bit set or not.
 func marshalTxn(txn core.Transaction) (json.RawMessage, error) {
 	t := adaptTransaction(txn)
-	version := (*core.TransactionVersion)(t.Version)
 	txnAndQueryBit := struct {
 		QueryBit bool                  `json:"query_bit"`
 		Txn      map[string]any        `json:"txn"`
 		TxnHash  *felt.TransactionHash `json:"txn_hash"`
-	}{Txn: make(map[string]any), QueryBit: core.HasQueryBit(version), TxnHash: txn.Hash()}
+	}{
+		Txn:      make(map[string]any),
+		QueryBit: core.TransactionVersionHasQueryBit(t.Version),
+		TxnHash:  txn.Hash(),
+	}
 
-	versionWithoutQueryBit := core.WithoutQueryBit(version)
-	t.Version = (*felt.Felt)(&versionWithoutQueryBit)
+	versionWithoutQueryBit := core.TransactionVersionWithoutQueryBit(t.Version)
+	t.Version = &versionWithoutQueryBit
 	switch txn.(type) {
 	case *core.InvokeTransaction:
 		txnAndQueryBit.Txn["Invoke"] = map[string]any{
@@ -51,7 +54,7 @@ func marshalTxn(txn core.Transaction) (json.RawMessage, error) {
 }
 
 type Transaction struct {
-	Version               *felt.Felt                   `json:"version,omitempty"`
+	Version               *felt.TransactionVersion     `json:"version,omitempty"`
 	ContractAddress       *felt.Address                `json:"contract_address,omitempty"`
 	ContractAddressSalt   *felt.Felt                   `json:"contract_address_salt,omitempty"`
 	ClassHash             *felt.ClassHash              `json:"class_hash,omitempty"`
@@ -122,7 +125,7 @@ func adaptTransaction(txn core.Transaction) *Transaction {
 	case *core.DeclareTransaction:
 		tx = &Transaction{
 			MaxFee:            t.MaxFee,
-			Version:           (*felt.Felt)(t.Version),
+			Version:           t.Version,
 			Signature:         &t.TransactionSignature,
 			Nonce:             t.Nonce,
 			ClassHash:         t.ClassHash,
@@ -141,7 +144,7 @@ func adaptTransaction(txn core.Transaction) *Transaction {
 	case *core.InvokeTransaction:
 		tx = &Transaction{
 			MaxFee:             t.MaxFee,
-			Version:            (*felt.Felt)(t.Version),
+			Version:            t.Version,
 			Signature:          &t.TransactionSignature,
 			Nonce:              t.Nonce,
 			CallData:           &t.CallData,
@@ -150,7 +153,7 @@ func adaptTransaction(txn core.Transaction) *Transaction {
 			EntryPointSelector: t.EntryPointSelector,
 		}
 
-		if core.IsVersion(t.Version, 3) {
+		if core.TransactionVersionIs(t.Version, 3) {
 			tx.ResourceBounds = new(adaptResourceBounds(t.ResourceBounds))
 			tx.Tip = felt.NewFromUint64[felt.Felt](t.Tip)
 			tx.PaymasterData = nilToZero(t.PaymasterData)
@@ -165,14 +168,14 @@ func adaptTransaction(txn core.Transaction) *Transaction {
 	case *core.DeployTransaction:
 		return &Transaction{
 			ClassHash:           t.ClassHash,
-			Version:             (*felt.Felt)(t.Version),
+			Version:             t.Version,
 			ContractAddressSalt: t.ContractAddressSalt,
 			ConstructorCallData: &t.ConstructorCallData,
 			ContractAddress:     t.ContractAddress,
 		}
 	case *core.L1HandlerTransaction:
 		return &Transaction{
-			Version:            (*felt.Felt)(t.Version),
+			Version:            t.Version,
 			Nonce:              t.Nonce,
 			ContractAddress:    t.ContractAddress,
 			EntryPointSelector: t.EntryPointSelector,
@@ -181,7 +184,7 @@ func adaptTransaction(txn core.Transaction) *Transaction {
 	case *core.DeployAccountTransaction:
 		tx = &Transaction{
 			MaxFee:              t.MaxFee,
-			Version:             (*felt.Felt)(t.Version),
+			Version:             t.Version,
 			Signature:           &t.TransactionSignature,
 			Nonce:               t.Nonce,
 			ContractAddressSalt: t.ContractAddressSalt,

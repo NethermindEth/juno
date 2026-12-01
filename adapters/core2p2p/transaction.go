@@ -23,7 +23,7 @@ func AdaptTransaction(tx core.Transaction) *synctransaction.TransactionInBlock {
 		specTx.Txn = adaptDeployTransaction(tx)
 	case *core.DeployAccountTransaction:
 		switch {
-		case core.IsVersion(tx.Version, 1):
+		case core.TransactionVersionIs(tx.Version, 1):
 			specTx.Txn = &synctransaction.TransactionInBlock_DeployAccountV1_{
 				DeployAccountV1: &synctransaction.TransactionInBlock_DeployAccountV1{
 					MaxFee:      AdaptFelt(tx.MaxFee),
@@ -34,7 +34,7 @@ func AdaptTransaction(tx core.Transaction) *synctransaction.TransactionInBlock {
 					Calldata:    AdaptFeltSlice(tx.ConstructorCallData),
 				},
 			}
-		case core.IsVersion(tx.Version, 3):
+		case core.TransactionVersionIs(tx.Version, 3):
 			specTx.Txn = &synctransaction.TransactionInBlock_DeployAccountV3{
 				DeployAccountV3: AdaptDeployAccountV3Transaction(tx),
 			}
@@ -43,7 +43,7 @@ func AdaptTransaction(tx core.Transaction) *synctransaction.TransactionInBlock {
 		}
 	case *core.DeclareTransaction:
 		switch {
-		case core.IsVersion(tx.Version, 0):
+		case core.TransactionVersionIs(tx.Version, 0):
 			specTx.Txn = &synctransaction.TransactionInBlock_DeclareV0{
 				DeclareV0: &synctransaction.TransactionInBlock_DeclareV0WithoutClass{
 					Sender:    AdaptAddress(tx.SenderAddress),
@@ -52,7 +52,7 @@ func AdaptTransaction(tx core.Transaction) *synctransaction.TransactionInBlock {
 					ClassHash: AdaptHash(tx.ClassHash),
 				},
 			}
-		case core.IsVersion(tx.Version, 1):
+		case core.TransactionVersionIs(tx.Version, 1):
 			specTx.Txn = &synctransaction.TransactionInBlock_DeclareV1{
 				DeclareV1: &synctransaction.TransactionInBlock_DeclareV1WithoutClass{
 					Sender:    AdaptAddress(tx.SenderAddress),
@@ -62,7 +62,7 @@ func AdaptTransaction(tx core.Transaction) *synctransaction.TransactionInBlock {
 					Nonce:     AdaptFelt(tx.Nonce),
 				},
 			}
-		case core.IsVersion(tx.Version, 2):
+		case core.TransactionVersionIs(tx.Version, 2):
 			specTx.Txn = &synctransaction.TransactionInBlock_DeclareV2{
 				DeclareV2: &synctransaction.TransactionInBlock_DeclareV2WithoutClass{
 					Sender:            AdaptAddress(tx.SenderAddress),
@@ -73,7 +73,7 @@ func AdaptTransaction(tx core.Transaction) *synctransaction.TransactionInBlock {
 					CompiledClassHash: AdaptHash(tx.CompiledClassHash),
 				},
 			}
-		case core.IsVersion(tx.Version, 3):
+		case core.TransactionVersionIs(tx.Version, 3):
 			specTx.Txn = &synctransaction.TransactionInBlock_DeclareV3{
 				DeclareV3: &synctransaction.TransactionInBlock_DeclareV3WithoutClass{
 					Common:    AdaptDeclareV3Common(tx),
@@ -85,7 +85,7 @@ func AdaptTransaction(tx core.Transaction) *synctransaction.TransactionInBlock {
 		}
 	case *core.InvokeTransaction:
 		switch {
-		case core.IsVersion(tx.Version, 0):
+		case core.TransactionVersionIs(tx.Version, 0):
 			specTx.Txn = &synctransaction.TransactionInBlock_InvokeV0_{
 				InvokeV0: &synctransaction.TransactionInBlock_InvokeV0{
 					MaxFee:             AdaptFelt(tx.MaxFee),
@@ -95,7 +95,7 @@ func AdaptTransaction(tx core.Transaction) *synctransaction.TransactionInBlock {
 					Calldata:           AdaptFeltSlice(tx.CallData),
 				},
 			}
-		case core.IsVersion(tx.Version, 1):
+		case core.TransactionVersionIs(tx.Version, 1):
 			specTx.Txn = &synctransaction.TransactionInBlock_InvokeV1_{
 				InvokeV1: &synctransaction.TransactionInBlock_InvokeV1{
 					Sender:    AdaptAddress(tx.SenderAddress),
@@ -105,7 +105,7 @@ func AdaptTransaction(tx core.Transaction) *synctransaction.TransactionInBlock {
 					Nonce:     AdaptFelt(tx.Nonce),
 				},
 			}
-		case core.IsVersion(tx.Version, 3):
+		case core.TransactionVersionIs(tx.Version, 3):
 			specTx.Txn = &synctransaction.TransactionInBlock_InvokeV3{
 				InvokeV3: AdaptInvokeV3Transaction(tx),
 			}

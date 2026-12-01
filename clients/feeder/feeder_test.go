@@ -70,7 +70,7 @@ func TestDeclareTransactionUnmarshal(t *testing.T) {
 			Hash: felt.NewUnsafeFromString[felt.TransactionHash](
 				"0x30c852c522274765e1d681bc8a84ce7c41118370ef2ba7d18a427ed29f5b155",
 			),
-			Version: felt.NewUnsafeFromString[felt.Felt]("0x3"),
+			Version: felt.NewUnsafeFromString[felt.TransactionVersion]("0x3"),
 			Signature: &[]felt.Felt{
 				felt.UnsafeFromString[felt.Felt](
 					"0x5c6a94302ef4b6d80a4c6a3eaf5ad30e11fa13aa78f7397a4f69901ceb12b7",
@@ -158,7 +158,7 @@ func TestInvokeTransactionUnmarshal(t *testing.T) {
 			Hash: felt.NewUnsafeFromString[felt.TransactionHash](
 				"0x49728601e0bb2f48ce506b0cbd9c0e2a9e50d95858aa41463f46386dca489fd",
 			),
-			Version: felt.NewFromUint64[felt.Felt](3),
+			Version: felt.NewFromUint64[felt.TransactionVersion](3),
 			Signature: &[]felt.Felt{
 				felt.UnsafeFromString[felt.Felt](
 					"0x71a9b2cd8a8a6a4ca284dcddcdefc6c4fd20b92c1b201bd9836e4ce376fad16",
@@ -346,7 +346,7 @@ func TestDeployAccountTransactionUnmarshal(t *testing.T) {
 			Hash: felt.NewUnsafeFromString[felt.TransactionHash](
 				"0x32413f8cee053089d6d7026a72e4108262ca3cfe868dd9159bc1dd160aec975",
 			),
-			Version: felt.NewUnsafeFromString[felt.Felt]("0x3"),
+			Version: felt.NewUnsafeFromString[felt.TransactionVersion]("0x3"),
 			ClassHash: felt.NewUnsafeFromString[felt.ClassHash](
 				"0x61dac032f228abef9c6626f995015233097ae253a7f72d68552db02f2971b8f",
 			),

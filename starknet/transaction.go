@@ -165,7 +165,7 @@ type ResourceBounds struct {
 // Transaction object returned by the feeder in JSON format for multiple endpoints
 type Transaction struct {
 	Hash                  *felt.TransactionHash        `json:"transaction_hash,omitempty"`
-	Version               *felt.Felt                   `json:"version,omitempty"`
+	Version               *felt.TransactionVersion     `json:"version,omitempty"`
 	ContractAddress       *felt.Address                `json:"contract_address,omitempty"`
 	ContractAddressSalt   *felt.Felt                   `json:"contract_address_salt,omitempty"`
 	ClassHash             *felt.ClassHash              `json:"class_hash,omitempty"`

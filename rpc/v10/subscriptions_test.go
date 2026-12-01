@@ -1956,7 +1956,7 @@ func TestSubscribeNewTransactions(t *testing.T) {
 	// for proof facts testing.
 	invokeV3WithProofFacts := &core.InvokeTransaction{
 		TransactionHash: felt.NewFromUint64[felt.TransactionHash](124),
-		Version:         felt.NewFromUint64[core.TransactionVersion](3),
+		Version:         felt.NewFromUint64[felt.TransactionVersion](3),
 		SenderAddress:   felt.NewFromUint64[felt.Address](456),
 		Nonce:           felt.NewFromUint64[felt.Felt](1),
 		ResourceBounds: map[core.Resource]core.ResourceBounds{
@@ -1974,7 +1974,7 @@ func TestSubscribeNewTransactions(t *testing.T) {
 
 	invokeV3WithoutProofFacts := &core.InvokeTransaction{
 		TransactionHash: felt.NewFromUint64[felt.TransactionHash](123),
-		Version:         felt.NewFromUint64[core.TransactionVersion](3),
+		Version:         felt.NewFromUint64[felt.TransactionVersion](3),
 		SenderAddress:   felt.NewFromUint64[felt.Address](456),
 		Nonce:           felt.NewFromUint64[felt.Felt](1),
 		ResourceBounds: map[core.Resource]core.ResourceBounds{

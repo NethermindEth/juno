@@ -192,8 +192,8 @@ func (h *Handler) callAndLogErr(f func() error, msg string) {
 	}
 }
 
-func feeUnitFromTransactionVersion(version *core.TransactionVersion) FeeUnit {
-	if core.IsVersion(version, 3) {
+func feeUnitFromTransactionVersion(version *felt.TransactionVersion) FeeUnit {
+	if core.TransactionVersionIs(version, 3) {
 		return FRI
 	}
 

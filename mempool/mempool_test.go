@@ -71,7 +71,7 @@ func TestMempool(t *testing.T) {
 				TransactionHash: felt.NewFromUint64[felt.TransactionHash](i),
 				Nonce:           felt.NewFromUint64[felt.Felt](1),
 				SenderAddress:   senderAddress,
-				Version:         felt.NewFromUint64[core.TransactionVersion](1),
+				Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 			},
 		}))
 		require.Equal(t, int(i), pool.Len())
@@ -94,7 +94,7 @@ func TestMempool(t *testing.T) {
 				TransactionHash: felt.NewFromUint64[felt.TransactionHash](i),
 				Nonce:           felt.NewFromUint64[felt.Felt](1),
 				SenderAddress:   senderAddress,
-				Version:         felt.NewFromUint64[core.TransactionVersion](1),
+				Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 			},
 		}))
 		require.Equal(t, int(i-2), pool.Len())
@@ -146,7 +146,7 @@ func TestRestoreMempool(t *testing.T) {
 		tx := mempool.BroadcastedTransaction{
 			Transaction: &core.InvokeTransaction{
 				TransactionHash: felt.NewFromUint64[felt.TransactionHash](i),
-				Version:         felt.NewFromUint64[core.TransactionVersion](1),
+				Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 				SenderAddress:   senderAddress,
 				Nonce:           felt.NewFromUint64[felt.Felt](0),
 			},
@@ -230,7 +230,7 @@ func TestWait(t *testing.T) {
 			TransactionHash: felt.NewFromUint64[felt.TransactionHash](1),
 			Nonce:           felt.NewFromUint64[felt.Felt](5),
 			SenderAddress:   &address,
-			Version:         felt.NewFromUint64[core.TransactionVersion](1),
+			Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 		},
 	}))
 	<-pool.Wait()
@@ -278,7 +278,7 @@ func TestPopBatch(t *testing.T) {
 					TransactionHash: felt.NewFromUint64[felt.TransactionHash](i),
 					Nonce:           felt.NewFromUint64[felt.Felt](1),
 					SenderAddress:   senderAddress,
-					Version:         felt.NewFromUint64[core.TransactionVersion](1),
+					Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 				},
 			}))
 		}

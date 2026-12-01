@@ -70,7 +70,7 @@ func getGenesisSequencer(
 		Transaction: rpc.Transaction{
 			Type:          rpc.TxnInvoke,
 			SenderAddress: felt.NewUnsafeFromString[felt.Address]("0x101"),
-			Version:       felt.NewFromUint64[felt.Felt](1),
+			Version:       felt.NewFromUint64[felt.TransactionVersion](1),
 			MaxFee:        felt.NewUnsafeFromString[felt.Felt]("0xaeb1bacb2c"),
 			Nonce:         felt.NewFromUint64[felt.Felt](0),
 			Signature: &felt.Slice[felt.Felt]{
@@ -101,7 +101,7 @@ func getGenesisSequencer(
 		Transaction: rpc.Transaction{
 			Type:          rpc.TxnInvoke,
 			SenderAddress: felt.NewUnsafeFromString[felt.Address]("0x101"),
-			Version:       felt.NewFromUint64[felt.Felt](1),
+			Version:       felt.NewFromUint64[felt.TransactionVersion](1),
 			MaxFee:        felt.NewUnsafeFromString[felt.Felt]("0xaeb1bacb2c"),
 			Nonce:         felt.NewFromUint64[felt.Felt](1),
 			Signature: &felt.Slice[felt.Felt]{

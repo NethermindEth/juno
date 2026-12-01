@@ -165,7 +165,7 @@ func TestEstimateFee(t *testing.T) {
 		invalidTx := rpcv10.BroadcastedTransaction{
 			Transaction: rpcv10.Transaction{
 				Type:          rpcv10.TxnDeclare,
-				Version:       felt.NewUnsafeFromString[felt.Felt]("0x3"),
+				Version:       felt.NewUnsafeFromString[felt.TransactionVersion]("0x3"),
 				Nonce:         felt.NewUnsafeFromString[felt.Felt]("0x0"),
 				MaxFee:        felt.NewUnsafeFromString[felt.Felt]("0x1"),
 				SenderAddress: felt.NewUnsafeFromString[felt.Address]("0x2"),

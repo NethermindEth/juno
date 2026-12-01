@@ -137,7 +137,7 @@ type BuiltinInstanceCounter struct {
 type Transaction interface {
 	Hash() *felt.TransactionHash
 	Signature() []felt.Felt
-	TxVersion() *TransactionVersion
+	TxVersion() *felt.TransactionVersion
 }
 
 var (
@@ -146,8 +146,8 @@ var (
 	_            Transaction = (*DeclareTransaction)(nil)
 	_            Transaction = (*InvokeTransaction)(nil)
 	_            Transaction = (*L1HandlerTransaction)(nil)
-	queryVersion             = new(felt.Felt).Exp(
-		felt.NewFromUint64[felt.Felt](2),
+	queryVersion             = new(felt.TransactionVersion).Exp(
+		felt.NewFromUint64[felt.TransactionVersion](2),
 		new(big.Int).SetUint64(queryBit),
 	)
 )
@@ -160,28 +160,22 @@ const (
 	queryBit             = 128
 )
 
-// Keep in mind that this is used as a storage type, make sure you migrate
-// the DB if you change the underlying type
-type TransactionVersion = felt.TransactionVersion
-
-func HasQueryBit(v *TransactionVersion) bool {
+func TransactionVersionHasQueryBit(v *felt.TransactionVersion) bool {
 	// if versionWithoutQueryBit >= queryBit
-	return (*felt.Felt)(v).Cmp(queryVersion) != -1
+	return v.Cmp(queryVersion) != -1
 }
 
-// IsVersion compares the version (without query bit) with the given value
-func IsVersion(v *TransactionVersion, u64 uint64) bool {
-	var tmpV TransactionVersion
-	tmpV.SetUint64(u64)
-	return tmpV == WithoutQueryBit(v)
+// TransactionVersionIs compares the version (without query bit) with the given value
+func TransactionVersionIs(v *felt.TransactionVersion, u64 uint64) bool {
+	return TransactionVersionWithoutQueryBit(v) == felt.FromUint64[felt.TransactionVersion](u64)
 }
 
-func WithoutQueryBit(v *TransactionVersion) TransactionVersion {
-	vFelt := felt.Felt(*v)
-	if HasQueryBit(v) {
-		vFelt.Sub(&vFelt, queryVersion)
+func TransactionVersionWithoutQueryBit(v *felt.TransactionVersion) felt.TransactionVersion {
+	version := *v
+	if TransactionVersionHasQueryBit(v) {
+		version.Sub(&version, queryVersion)
 	}
-	return TransactionVersion(vFelt)
+	return version
 }
 
 type DeployTransaction struct {
@@ -200,10 +194,10 @@ type DeployTransaction struct {
 	// either with the addition of a new field or the removal of an existing field,
 	// then the transaction version increases.
 	// Transaction version 0 is deprecated and will be removed in a future version of Starknet.
-	Version *TransactionVersion
+	Version *felt.TransactionVersion
 }
 
-func (d *DeployTransaction) TxVersion() *TransactionVersion {
+func (d *DeployTransaction) TxVersion() *felt.TransactionVersion {
 	return d.Version
 }
 
@@ -255,7 +249,7 @@ type InvokeTransaction struct {
 	// When the fields that comprise a transaction change,
 	// either with the addition of a new field or the removal of an existing field,
 	// then the transaction version increases.
-	Version *TransactionVersion
+	Version *felt.TransactionVersion
 
 	// Version 0 fields
 	// The encoding of the selector for the function invoked (the entry point in the contract)
@@ -284,7 +278,7 @@ type InvokeTransaction struct {
 	ProofFacts []felt.Felt `cbor:",omitempty"`
 }
 
-func (i *InvokeTransaction) TxVersion() *TransactionVersion {
+func (i *InvokeTransaction) TxVersion() *felt.TransactionVersion {
 	return i.Version
 }
 
@@ -314,7 +308,7 @@ type DeclareTransaction struct {
 	// either with the addition of a new field or the removal of an existing field,
 	// then the transaction version increases.
 	// Transaction version 0 is deprecated and will be removed in a future version of Starknet.
-	Version *TransactionVersion
+	Version *felt.TransactionVersion
 
 	// Version 2 fields
 	CompiledClassHash *felt.CasmClassHash
@@ -329,7 +323,7 @@ type DeclareTransaction struct {
 	FeeDAMode             DataAvailabilityMode
 }
 
-func (d *DeclareTransaction) TxVersion() *TransactionVersion {
+func (d *DeclareTransaction) TxVersion() *felt.TransactionVersion {
 	return d.Version
 }
 
@@ -354,10 +348,10 @@ type L1HandlerTransaction struct {
 	// When the fields that comprise a transaction change,
 	// either with the addition of a new field or the removal of an existing field,
 	// then the transaction version increases.
-	Version *TransactionVersion
+	Version *felt.TransactionVersion
 }
 
-func (l *L1HandlerTransaction) TxVersion() *TransactionVersion {
+func (l *L1HandlerTransaction) TxVersion() *felt.TransactionVersion {
 	return l.Version
 }
 
@@ -430,7 +424,7 @@ var (
 	deployAccountFelt = felt.NewFromBytes[felt.Felt]([]byte("deploy_account"))
 )
 
-func errInvalidTransactionVersion(t Transaction, version *TransactionVersion) error {
+func errInvalidTransactionVersion(t Transaction, version *felt.TransactionVersion) error {
 	return fmt.Errorf("invalid Transaction (type: %T) version: %s", t, version)
 }
 
@@ -439,24 +433,24 @@ func invokeTransactionHash(
 	n *networks.Network,
 ) (felt.TransactionHash, error) {
 	switch {
-	case IsVersion(i.Version, 0):
+	case TransactionVersionIs(i.Version, 0):
 		calldataHash := crypto.PedersenArray[felt.Felt](i.CallData)
 		var digest crypto.PedersenDigest
 		digest.
 			Update(invokeFelt).
-			Update((*felt.Felt)(i.Version)).
+			Update(i.Version).
 			Update(i.ContractAddress).
 			Update(i.EntryPointSelector).
 			Update(&calldataHash).
 			Update(i.MaxFee).
 			Update(n.L2ChainIDFelt())
 		return digest.Finish[felt.TransactionHash](), nil
-	case IsVersion(i.Version, 1):
+	case TransactionVersionIs(i.Version, 1):
 		calldataHash := crypto.PedersenArray[felt.Felt](i.CallData)
 		var digest crypto.PedersenDigest
 		digest.
 			Update(invokeFelt).
-			Update((*felt.Felt)(i.Version)).
+			Update(i.Version).
 			Update(i.SenderAddress).
 			Update(new(felt.Zero[felt.Felt]())).
 			Update(&calldataHash).
@@ -464,7 +458,7 @@ func invokeTransactionHash(
 			Update(n.L2ChainIDFelt()).
 			Update(i.Nonce)
 		return digest.Finish[felt.TransactionHash](), nil
-	case IsVersion(i.Version, 3):
+	case TransactionVersionIs(i.Version, 3):
 		tipAndResourceBoundsHash := tipAndResourcesHash(i.Tip, i.ResourceBounds)
 		paymasterDataHash := crypto.PoseidonArray[felt.Felt](i.PaymasterData)
 		accountDeploymentDataHash := crypto.PoseidonArray[felt.Felt](i.AccountDeploymentData)
@@ -474,7 +468,7 @@ func invokeTransactionHash(
 		var digest crypto.PoseidonDigest
 		digest.
 			Update(invokeFelt).
-			Update((*felt.Felt)(i.Version)).
+			Update(i.Version).
 			Update(i.SenderAddress).
 			Update(&tipAndResourceBoundsHash).
 			Update(&paymasterDataHash).
@@ -524,7 +518,7 @@ func declareTransactionHash(
 	n *networks.Network,
 ) (felt.TransactionHash, error) {
 	switch {
-	case IsVersion(d.Version, 0):
+	case TransactionVersionIs(d.Version, 0):
 		// Due to inconsistencies in version 0 hash calculation we don't verify the hash
 		if d.TransactionHash == nil {
 			// This is only going to happen when a transaction is received from p2p as no hash is passed along with a p2p transaction.
@@ -534,7 +528,7 @@ func declareTransactionHash(
 			var digest crypto.PedersenDigest
 			digest.
 				Update(declareFelt).
-				Update((*felt.Felt)(d.Version)).
+				Update(d.Version).
 				Update(d.SenderAddress).
 				Update(new(felt.Zero[felt.Felt]())).
 				Update(&emptyHash).
@@ -545,12 +539,12 @@ func declareTransactionHash(
 		}
 
 		return *d.TransactionHash, nil
-	case IsVersion(d.Version, 1):
+	case TransactionVersionIs(d.Version, 1):
 		classHash := crypto.PedersenElems[felt.Felt](d.ClassHash)
 		var digest crypto.PedersenDigest
 		digest.
 			Update(declareFelt).
-			Update((*felt.Felt)(d.Version)).
+			Update(d.Version).
 			Update(d.SenderAddress).
 			Update(new(felt.Zero[felt.Felt]())).
 			Update(&classHash).
@@ -558,12 +552,12 @@ func declareTransactionHash(
 			Update(n.L2ChainIDFelt()).
 			Update(d.Nonce)
 		return digest.Finish[felt.TransactionHash](), nil
-	case IsVersion(d.Version, 2):
+	case TransactionVersionIs(d.Version, 2):
 		classHash := crypto.PedersenElems[felt.Felt](d.ClassHash)
 		var digest crypto.PedersenDigest
 		digest.
 			Update(declareFelt).
-			Update((*felt.Felt)(d.Version)).
+			Update(d.Version).
 			Update(d.SenderAddress).
 			Update(new(felt.Zero[felt.Felt]())).
 			Update(&classHash).
@@ -572,7 +566,7 @@ func declareTransactionHash(
 			Update(d.Nonce).
 			Update(d.CompiledClassHash)
 		return digest.Finish[felt.TransactionHash](), nil
-	case IsVersion(d.Version, 3):
+	case TransactionVersionIs(d.Version, 3):
 		resourceHash := tipAndResourcesHash(d.Tip, d.ResourceBounds)
 		paymasterDataHash := crypto.PoseidonArray[felt.Felt](d.PaymasterData)
 		accountDeploymentDataHash := crypto.PoseidonArray[felt.Felt](d.AccountDeploymentData)
@@ -580,7 +574,7 @@ func declareTransactionHash(
 		var digest crypto.PoseidonDigest
 		digest.
 			Update(declareFelt).
-			Update((*felt.Felt)(d.Version)).
+			Update(d.Version).
 			Update(d.SenderAddress).
 			Update(&resourceHash).
 			Update(&paymasterDataHash).
@@ -601,7 +595,7 @@ func l1HandlerTransactionHash(
 	n *networks.Network,
 ) (felt.TransactionHash, error) {
 	switch {
-	case IsVersion(l.Version, 0):
+	case TransactionVersionIs(l.Version, 0):
 		// There are some l1 handler transaction which do not return a nonce and for some random
 		// transaction the following hash fails.
 		if l.Nonce == nil {
@@ -611,7 +605,7 @@ func l1HandlerTransactionHash(
 		var digest crypto.PedersenDigest
 		digest.
 			Update(l1HandlerFelt).
-			Update((*felt.Felt)(l.Version)).
+			Update(l.Version).
 			Update(l.ContractAddress).
 			Update(l.EntryPointSelector).
 			Update(&calldataHash).
@@ -630,7 +624,7 @@ func deployAccountTransactionHash(
 ) (felt.TransactionHash, error) {
 	// There is no version 0 for deploy account
 	switch {
-	case IsVersion(d.Version, 1):
+	case TransactionVersionIs(d.Version, 1):
 		var callDataDigest crypto.PedersenDigest
 		callDataDigest.Update(d.ClassHash)
 		callDataDigest.Update(d.ContractAddressSalt)
@@ -640,7 +634,7 @@ func deployAccountTransactionHash(
 		var digest crypto.PedersenDigest
 		digest.
 			Update(deployAccountFelt).
-			Update((*felt.Felt)(d.Version)).
+			Update(d.Version).
 			Update(d.ContractAddress).
 			Update(new(felt.Zero[felt.Felt]())).
 			Update(&callDataHash).
@@ -648,7 +642,7 @@ func deployAccountTransactionHash(
 			Update(n.L2ChainIDFelt()).
 			Update(d.Nonce)
 		return digest.Finish[felt.TransactionHash](), nil
-	case IsVersion(d.Version, 3):
+	case TransactionVersionIs(d.Version, 3):
 		resourcesHash := tipAndResourcesHash(d.Tip, d.ResourceBounds)
 		paymasterDataHash := crypto.PoseidonArray[felt.Felt](d.PaymasterData)
 		ctorCallDataHash := crypto.PoseidonArray[felt.Felt](d.ConstructorCallData)
@@ -656,7 +650,7 @@ func deployAccountTransactionHash(
 		var digest crypto.PoseidonDigest
 		digest.
 			Update(deployAccountFelt).
-			Update((*felt.Felt)(d.Version)).
+			Update(d.Version).
 			Update(d.ContractAddress).
 			Update(&resourcesHash).
 			Update(&paymasterDataHash).

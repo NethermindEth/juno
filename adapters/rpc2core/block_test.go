@@ -114,13 +114,13 @@ func expectedTransaction(transaction core.Transaction) core.Transaction {
 	case *core.InvokeTransaction:
 		expected := *v
 		expected.ProofFacts = nil
-		if core.IsVersion(v.Version, 0) {
+		if core.TransactionVersionIs(v.Version, 0) {
 			expected.Nonce = nil
 		}
 		return &expected
 	case *core.DeclareTransaction:
 		expected := *v
-		if core.IsVersion(v.Version, 0) {
+		if core.TransactionVersionIs(v.Version, 0) {
 			expected.Nonce = nil
 		}
 		return &expected
@@ -142,7 +142,7 @@ func expectedReceipt(
 	expected.ExecutionResources = &core.ExecutionResources{
 		TotalGasConsumed: servedGasConsumed(receipt.ExecutionResources),
 	}
-	if core.IsVersion(transaction.TxVersion(), 3) {
+	if core.TransactionVersionIs(transaction.TxVersion(), 3) {
 		expected.FeeUnit = core.STRK
 	}
 	return &expected
@@ -281,7 +281,7 @@ func TestAdaptDeclareV3Transaction(t *testing.T) {
 	transaction, err := sn2core.AdaptTransaction(&response.Transaction)
 	require.NoError(t, err)
 	require.IsType(t, &core.DeclareTransaction{}, transaction)
-	require.True(t, core.IsVersion(transaction.TxVersion(), 3))
+	require.True(t, core.TransactionVersionIs(transaction.TxVersion(), 3))
 
 	assertBlockRoundTrip(t, network, singleTransactionBlock(transaction))
 }
@@ -448,7 +448,7 @@ func TestAdaptBlockErrors(t *testing.T) {
 			fixture: integration330363,
 			mutate: func(t *testing.T, block *rpcv10.BlockWithReceipts) {
 				invoke := transactionOfType(t, block, rpcv10.TxnInvoke, 3)
-				invoke.Transaction.Version = felt.NewFromUint64[felt.Felt](5)
+				invoke.Transaction.Version = felt.NewFromUint64[felt.TransactionVersion](5)
 			},
 			err: "unknown version 0x5",
 		},
@@ -497,7 +497,7 @@ func TestAdaptBlockErrors(t *testing.T) {
 			fixture: mainnet16697,
 			mutate: func(t *testing.T, block *rpcv10.BlockWithReceipts) {
 				deployAccount := transactionOfType(t, block, rpcv10.TxnDeployAccount, 1)
-				deployAccount.Transaction.Version = felt.NewFromUint64[felt.Felt](2)
+				deployAccount.Transaction.Version = felt.NewFromUint64[felt.TransactionVersion](2)
 			},
 			err: "unknown version 0x2",
 		},
@@ -506,7 +506,7 @@ func TestAdaptBlockErrors(t *testing.T) {
 			fixture: mainnet16697,
 			mutate: func(t *testing.T, block *rpcv10.BlockWithReceipts) {
 				declare := transactionOfType(t, block, rpcv10.TxnDeclare, 1)
-				declare.Transaction.Version = felt.NewFromUint64[felt.Felt](4)
+				declare.Transaction.Version = felt.NewFromUint64[felt.TransactionVersion](4)
 			},
 			err: "unknown version 0x4",
 		},

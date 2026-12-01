@@ -322,7 +322,7 @@ func TestTransaction(t *testing.T) {
 		assert.Equal(t, felt.Slice[felt.Felt](*responseTx.CallData), invokeTx.CallData)
 		assert.Equal(t, *responseTx.Signature, invokeTx.Signature())
 		assert.Equal(t, responseTx.MaxFee, invokeTx.MaxFee)
-		assert.Equal(t, responseTx.Version, (*felt.Felt)(invokeTx.Version))
+		assert.Equal(t, responseTx.Version, invokeTx.Version)
 	})
 
 	t.Run("deploy transaction", func(t *testing.T) {
@@ -352,7 +352,7 @@ func TestTransaction(t *testing.T) {
 			felt.Slice[felt.Felt](*responseTx.ConstructorCallData),
 			deployTx.ConstructorCallData,
 		)
-		assert.Equal(t, responseTx.Version, (*felt.Felt)(deployTx.Version))
+		assert.Equal(t, responseTx.Version, deployTx.Version)
 	})
 
 	t.Run("deploy account transaction", func(t *testing.T) {
@@ -382,7 +382,7 @@ func TestTransaction(t *testing.T) {
 			felt.Slice[felt.Felt](*responseTx.ConstructorCallData),
 			deployAccountTx.ConstructorCallData,
 		)
-		assert.Equal(t, responseTx.Version, (*felt.Felt)(deployAccountTx.Version))
+		assert.Equal(t, responseTx.Version, deployAccountTx.Version)
 		assert.Equal(t, responseTx.MaxFee, deployAccountTx.MaxFee)
 		assert.Equal(t, *responseTx.Signature, deployAccountTx.Signature())
 		assert.Equal(t, responseTx.Nonce, deployAccountTx.Nonce)
@@ -408,7 +408,7 @@ func TestTransaction(t *testing.T) {
 
 		assert.Equal(t, responseTx.Hash, declareTx.Hash())
 		assert.Equal(t, responseTx.SenderAddress, declareTx.SenderAddress)
-		assert.Equal(t, responseTx.Version, (*felt.Felt)(declareTx.Version))
+		assert.Equal(t, responseTx.Version, declareTx.Version)
 		assert.Equal(t, responseTx.Nonce, declareTx.Nonce)
 		assert.Equal(t, responseTx.MaxFee, declareTx.MaxFee)
 		assert.Equal(t, *responseTx.Signature, declareTx.Signature())
@@ -438,7 +438,7 @@ func TestTransaction(t *testing.T) {
 		assert.Equal(t, responseTx.EntryPointSelector, l1HandlerTx.EntryPointSelector)
 		assert.Equal(t, responseTx.Nonce, l1HandlerTx.Nonce)
 		assert.Equal(t, felt.Slice[felt.Felt](*responseTx.CallData), l1HandlerTx.CallData)
-		assert.Equal(t, responseTx.Version, (*felt.Felt)(l1HandlerTx.Version))
+		assert.Equal(t, responseTx.Version, l1HandlerTx.Version)
 	})
 }
 
@@ -460,7 +460,7 @@ func TestTransactionV3(t *testing.T) {
 			TransactionHash: felt.NewUnsafeFromString[felt.TransactionHash](
 				"0x49728601e0bb2f48ce506b0cbd9c0e2a9e50d95858aa41463f46386dca489fd",
 			),
-			Version: felt.NewFromUint64[core.TransactionVersion](3),
+			Version: felt.NewFromUint64[felt.TransactionVersion](3),
 			TransactionSignature: []felt.Felt{
 				felt.UnsafeFromString[felt.Felt](
 					"0x71a9b2cd8a8a6a4ca284dcddcdefc6c4fd20b92c1b201bd9836e4ce376fad16",
@@ -527,7 +527,7 @@ func TestTransactionV3(t *testing.T) {
 			TransactionHash: felt.NewUnsafeFromString[felt.TransactionHash](
 				"0x30c852c522274765e1d681bc8a84ce7c41118370ef2ba7d18a427ed29f5b155",
 			),
-			Version: felt.NewFromUint64[core.TransactionVersion](3),
+			Version: felt.NewFromUint64[felt.TransactionVersion](3),
 			TransactionSignature: []felt.Felt{
 				felt.UnsafeFromString[felt.Felt](
 					"0x5c6a94302ef4b6d80a4c6a3eaf5ad30e11fa13aa78f7397a4f69901ceb12b7",
@@ -572,7 +572,7 @@ func TestTransactionV3(t *testing.T) {
 				TransactionHash: felt.NewUnsafeFromString[felt.TransactionHash](
 					"0x32413f8cee053089d6d7026a72e4108262ca3cfe868dd9159bc1dd160aec975",
 				),
-				Version: felt.NewFromUint64[core.TransactionVersion](3),
+				Version: felt.NewFromUint64[felt.TransactionVersion](3),
 				ContractAddress: felt.NewUnsafeFromString[felt.Address](
 					"0x48419d3cc27f158917b45255d5376c06a9524484e19a1102279cbdc715c5522",
 				),

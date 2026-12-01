@@ -47,7 +47,7 @@ func adaptDeclareTransaction(
 	receipt *rpcv10.TransactionReceipt,
 	network *networks.Network,
 ) (core.Transaction, error) {
-	version := (*core.TransactionVersion)(transaction.Version)
+	version := transaction.Version
 	signature := missing("signature", transaction.Signature)
 	senderAddress := missing("sender_address", transaction.SenderAddress)
 	classHash := missing("class_hash", transaction.ClassHash)
@@ -57,13 +57,13 @@ func adaptDeclareTransaction(
 	resourceBounds := missingResourceBounds("resource_bounds", transaction.ResourceBounds)
 
 	missingField := signature
-	switch {
-	case core.IsVersion(version, 0):
-	case core.IsVersion(version, 1):
+	switch *version {
+	case felt.FromUint64[felt.TransactionVersion](0):
+	case felt.FromUint64[felt.TransactionVersion](1):
 		missingField = cmp.Or(missingField, senderAddress, classHash, maxFee, nonce)
-	case core.IsVersion(version, 2):
+	case felt.FromUint64[felt.TransactionVersion](2):
 		missingField = cmp.Or(missingField, senderAddress, classHash, compiledClassHash, maxFee, nonce)
-	case core.IsVersion(version, 3):
+	case felt.FromUint64[felt.TransactionVersion](3):
 		missingField = cmp.Or(
 			missingField,
 			senderAddress,
@@ -121,7 +121,7 @@ func adaptDeployTransaction(
 		ContractAddress:     receipt.ContractAddress,
 		ClassHash:           transaction.ClassHash,
 		ConstructorCallData: *transaction.ConstructorCallData,
-		Version:             (*core.TransactionVersion)(transaction.Version),
+		Version:             transaction.Version,
 	}, nil
 }
 
@@ -135,7 +135,7 @@ func adaptDeployAccountTransaction(
 		return nil, err
 	}
 
-	version := (*core.TransactionVersion)(transaction.Version)
+	version := transaction.Version
 	signature := missing("signature", transaction.Signature)
 	classHash := missing("class_hash", transaction.ClassHash)
 	salt := missing("contract_address_salt", transaction.ContractAddressSalt)
@@ -144,10 +144,10 @@ func adaptDeployAccountTransaction(
 	resourceBounds := missingResourceBounds("resource_bounds", transaction.ResourceBounds)
 
 	missingField := cmp.Or(signature, classHash, salt, nonce)
-	switch {
-	case core.IsVersion(version, 1):
+	switch *version {
+	case felt.FromUint64[felt.TransactionVersion](1):
 		missingField = cmp.Or(missingField, maxFee)
-	case core.IsVersion(version, 3):
+	case felt.FromUint64[felt.TransactionVersion](3):
 		missingField = cmp.Or(missingField, resourceBounds)
 	default:
 		return nil, unknownVersionError(version)
@@ -180,7 +180,7 @@ func adaptInvokeTransaction(
 	receipt *rpcv10.TransactionReceipt,
 	network *networks.Network,
 ) (core.Transaction, error) {
-	version := (*core.TransactionVersion)(transaction.Version)
+	version := transaction.Version
 	callData := missing("calldata", transaction.CallData)
 	signature := missing("signature", transaction.Signature)
 	contractAddress := missing("contract_address", transaction.ContractAddress)
@@ -191,12 +191,12 @@ func adaptInvokeTransaction(
 	resourceBounds := missingResourceBounds("resource_bounds", transaction.ResourceBounds)
 
 	missingField := cmp.Or(callData, signature)
-	switch {
-	case core.IsVersion(version, 0):
+	switch *version {
+	case felt.FromUint64[felt.TransactionVersion](0):
 		missingField = cmp.Or(missingField, contractAddress, entryPointSelector, maxFee)
-	case core.IsVersion(version, 1):
+	case felt.FromUint64[felt.TransactionVersion](1):
 		missingField = cmp.Or(missingField, senderAddress, maxFee, nonce)
-	case core.IsVersion(version, 3):
+	case felt.FromUint64[felt.TransactionVersion](3):
 		missingField = cmp.Or(missingField, senderAddress, nonce, resourceBounds)
 	default:
 		return nil, unknownVersionError(version)
@@ -250,7 +250,7 @@ func adaptL1HandlerTransaction(
 		EntryPointSelector: transaction.EntryPointSelector,
 		Nonce:              transaction.Nonce,
 		CallData:           *transaction.CallData,
-		Version:            (*core.TransactionVersion)(transaction.Version),
+		Version:            transaction.Version,
 	}, nil
 }
 
@@ -309,7 +309,7 @@ func missingFieldError(field string) error {
 	return fmt.Errorf("missing %s", field)
 }
 
-func unknownVersionError(version *core.TransactionVersion) error {
+func unknownVersionError(version *felt.TransactionVersion) error {
 	return fmt.Errorf("unknown version %s", version)
 }
 

@@ -43,7 +43,7 @@ func makeTestPreConfirmedBlock(identifier string, txCount int) starknet.PreConfi
 		txs[i] = starknet.Transaction{
 			Hash:      hash,
 			Type:      starknet.TxnInvoke,
-			Version:   new(felt.One[felt.Felt]()),
+			Version:   new(felt.One[felt.TransactionVersion]()),
 			CallData:  &emptySlice,
 			Signature: &emptySlice,
 		}
@@ -97,7 +97,7 @@ func makeTestDelta(identifier string, addedCount int) starknet.PreConfirmedDelta
 		txs[i] = starknet.Transaction{
 			Hash:      hash,
 			Type:      starknet.TxnInvoke,
-			Version:   felt.NewFromUint64[felt.Felt](1),
+			Version:   felt.NewFromUint64[felt.TransactionVersion](1),
 			CallData:  &emptySlice,
 			Signature: &emptySlice,
 		}

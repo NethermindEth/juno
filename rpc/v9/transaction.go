@@ -275,26 +275,26 @@ func (r ResourceBoundsMap) MarshalJSONTo(enc *jsontext.Encoder) error {
 //
 //nolint:lll
 type Transaction struct {
-	Hash                  *felt.TransactionHash  `json:"transaction_hash,omitempty"`
-	Type                  TransactionType        `json:"type" validate:"required"`
-	Version               *felt.Felt             `json:"version,omitempty" validate:"required,version_0x3"`
-	Nonce                 *felt.Felt             `json:"nonce,omitempty" validate:"required"`
-	MaxFee                *felt.Felt             `json:"max_fee,omitempty"`
-	ContractAddress       *felt.Address          `json:"contract_address,omitempty"`
-	ContractAddressSalt   *felt.Felt             `json:"contract_address_salt,omitempty" validate:"required_if=Type DEPLOY,required_if=Type DEPLOY_ACCOUNT"`
-	ClassHash             *felt.ClassHash        `json:"class_hash,omitempty" validate:"required_if=Type DEPLOY,required_if=Type DEPLOY_ACCOUNT"`
-	ConstructorCallData   *felt.Slice[felt.Felt] `json:"constructor_calldata,omitempty" validate:"required_if=Type DEPLOY,required_if=Type DEPLOY_ACCOUNT"`
-	SenderAddress         *felt.Address          `json:"sender_address,omitempty" validate:"required_if=Type DECLARE,required_if=Type INVOKE"`
-	Signature             *felt.Slice[felt.Felt] `json:"signature,omitempty" validate:"required"`
-	CallData              *felt.Slice[felt.Felt] `json:"calldata,omitempty" validate:"required_if=Type INVOKE"`
-	EntryPointSelector    *felt.Felt             `json:"entry_point_selector,omitempty"`
-	CompiledClassHash     *felt.CasmClassHash    `json:"compiled_class_hash,omitempty"`
-	ResourceBounds        *ResourceBoundsMap     `json:"resource_bounds,omitempty" validate:"resource_bounds_required"`
-	Tip                   *felt.Felt             `json:"tip,omitempty" validate:"required"`
-	PaymasterData         *felt.Slice[felt.Felt] `json:"paymaster_data,omitempty" validate:"required"`
-	AccountDeploymentData *felt.Slice[felt.Felt] `json:"account_deployment_data,omitempty" validate:"required_if=Type INVOKE,required_if=Type DECLARE"`
-	NonceDAMode           *DataAvailabilityMode  `json:"nonce_data_availability_mode,omitempty" validate:"required"`
-	FeeDAMode             *DataAvailabilityMode  `json:"fee_data_availability_mode,omitempty" validate:"required"`
+	Hash                  *felt.TransactionHash    `json:"transaction_hash,omitempty"`
+	Type                  TransactionType          `json:"type" validate:"required"`
+	Version               *felt.TransactionVersion `json:"version,omitempty" validate:"required,version_0x3"`
+	Nonce                 *felt.Felt               `json:"nonce,omitempty" validate:"required"`
+	MaxFee                *felt.Felt               `json:"max_fee,omitempty"`
+	ContractAddress       *felt.Address            `json:"contract_address,omitempty"`
+	ContractAddressSalt   *felt.Felt               `json:"contract_address_salt,omitempty" validate:"required_if=Type DEPLOY,required_if=Type DEPLOY_ACCOUNT"`
+	ClassHash             *felt.ClassHash          `json:"class_hash,omitempty" validate:"required_if=Type DEPLOY,required_if=Type DEPLOY_ACCOUNT"`
+	ConstructorCallData   *felt.Slice[felt.Felt]   `json:"constructor_calldata,omitempty" validate:"required_if=Type DEPLOY,required_if=Type DEPLOY_ACCOUNT"`
+	SenderAddress         *felt.Address            `json:"sender_address,omitempty" validate:"required_if=Type DECLARE,required_if=Type INVOKE"`
+	Signature             *felt.Slice[felt.Felt]   `json:"signature,omitempty" validate:"required"`
+	CallData              *felt.Slice[felt.Felt]   `json:"calldata,omitempty" validate:"required_if=Type INVOKE"`
+	EntryPointSelector    *felt.Felt               `json:"entry_point_selector,omitempty"`
+	CompiledClassHash     *felt.CasmClassHash      `json:"compiled_class_hash,omitempty"`
+	ResourceBounds        *ResourceBoundsMap       `json:"resource_bounds,omitempty" validate:"resource_bounds_required"`
+	Tip                   *felt.Felt               `json:"tip,omitempty" validate:"required"`
+	PaymasterData         *felt.Slice[felt.Felt]   `json:"paymaster_data,omitempty" validate:"required"`
+	AccountDeploymentData *felt.Slice[felt.Felt]   `json:"account_deployment_data,omitempty" validate:"required_if=Type INVOKE,required_if=Type DECLARE"`
+	NonceDAMode           *DataAvailabilityMode    `json:"nonce_data_availability_mode,omitempty" validate:"required"`
+	FeeDAMode             *DataAvailabilityMode    `json:"fee_data_availability_mode,omitempty" validate:"required"`
 }
 
 type TransactionStatus struct {
@@ -819,7 +819,7 @@ func (h *Handler) pushToFeederGateway(
 		ContractClass: tx.ContractClass,
 	}
 
-	if tx.Type == TxnDeclare && tx.Version.Cmp(felt.NewFromUint64[felt.Felt](2)) != -1 {
+	if tx.Type == TxnDeclare && tx.Version.Cmp(felt.NewFromUint64[felt.TransactionVersion](2)) != -1 {
 		contractClass := make(map[string]any)
 		if err := jsonv1.Unmarshal(tx.ContractClass, &contractClass); err != nil {
 			return AddTxResponse{}, rpccore.ErrInternal.CloneWithData(fmt.Sprintf("unmarshal contract class: %v", err))
@@ -1078,7 +1078,7 @@ func AdaptTransaction(t core.Transaction) Transaction {
 			Type:                TxnDeploy,
 			Hash:                v.Hash(),
 			ClassHash:           v.ClassHash,
-			Version:             (*felt.Felt)(v.Version),
+			Version:             v.Version,
 			ContractAddressSalt: v.ContractAddressSalt,
 			ConstructorCallData: &v.ConstructorCallData,
 		}
@@ -1096,7 +1096,7 @@ func AdaptTransaction(t core.Transaction) Transaction {
 		txn = Transaction{
 			Type:               TxnL1Handler,
 			Hash:               v.Hash(),
-			Version:            (*felt.Felt)(v.Version),
+			Version:            v.Version,
 			Nonce:              nonce,
 			ContractAddress:    v.ContractAddress,
 			EntryPointSelector: v.EntryPointSelector,
@@ -1232,7 +1232,7 @@ func adaptInvokeTransaction(t *core.InvokeTransaction) Transaction {
 		Type:               TxnInvoke,
 		Hash:               t.Hash(),
 		MaxFee:             t.MaxFee,
-		Version:            (*felt.Felt)(t.Version),
+		Version:            t.Version,
 		Signature:          &t.TransactionSignature,
 		Nonce:              t.Nonce,
 		CallData:           &t.CallData,
@@ -1258,7 +1258,7 @@ func adaptDeclareTransaction(t *core.DeclareTransaction) Transaction {
 		Hash:              t.Hash(),
 		Type:              TxnDeclare,
 		MaxFee:            t.MaxFee,
-		Version:           (*felt.Felt)(t.Version),
+		Version:           t.Version,
 		Signature:         &t.TransactionSignature,
 		Nonce:             t.Nonce,
 		ClassHash:         t.ClassHash,
@@ -1282,7 +1282,7 @@ func adaptDeployAccountTransaction(t *core.DeployAccountTransaction) Transaction
 	tx := Transaction{
 		Hash:                t.Hash(),
 		MaxFee:              t.MaxFee,
-		Version:             (*felt.Felt)(t.Version),
+		Version:             t.Version,
 		Signature:           &t.TransactionSignature,
 		Nonce:               t.Nonce,
 		Type:                TxnDeployAccount,

@@ -172,7 +172,7 @@ func TestProposal(t *testing.T) {
 			"0x631a5ed85f6758233b9286092f5eacbad90bdfb94a8fdfaab8c31e631232992",
 		),
 		SenderAddress: felt.NewUnsafeFromString[felt.Address]("0x101"),
-		Version:       felt.NewFromUint64[core.TransactionVersion](3),
+		Version:       felt.NewFromUint64[felt.TransactionVersion](3),
 		Nonce:         felt.NewFromUint64[felt.Felt](0),
 		TransactionSignature: []felt.Felt{
 			felt.UnsafeFromString[felt.Felt](

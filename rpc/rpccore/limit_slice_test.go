@@ -207,7 +207,7 @@ func randomBroadcastedTransaction(t *testing.T) rpcv9.BroadcastedTransaction {
 		Transaction: rpcv9.Transaction{
 			Hash:                  felt.NewRandom[felt.TransactionHash](),
 			Type:                  transactionType,
-			Version:               felt.NewRandom[felt.Felt](),
+			Version:               felt.NewRandom[felt.TransactionVersion](),
 			Nonce:                 felt.NewRandom[felt.Felt](),
 			MaxFee:                felt.NewRandom[felt.Felt](),
 			ContractAddress:       felt.NewRandom[felt.Address](),

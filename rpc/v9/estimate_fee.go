@@ -322,8 +322,8 @@ func (h *Handler) EstimateMessageFee(
 			ContractAddress:    &msg.To,
 			EntryPointSelector: &msg.Selector,
 			CallData:           &calldata,
-			Version:            new(felt.Zero[felt.Felt]()), // Needed for transaction hash calculation.
-			Nonce:              new(felt.Zero[felt.Felt]()), // Needed for transaction hash calculation.
+			Version:            new(felt.TransactionVersion), // Needed for transaction hash calculation.
+			Nonce:              new(felt.Zero[felt.Felt]()),  // Needed for transaction hash calculation.
 		},
 	}
 

@@ -42,7 +42,7 @@ func TestTransactionEncoding(t *testing.T) {
 					felt.FromUint64[felt.Felt](6),
 				},
 				Nonce:   felt.NewFromUint64[felt.Felt](7),
-				Version: felt.NewFromUint64[core.TransactionVersion](8),
+				Version: felt.NewFromUint64[felt.TransactionVersion](8),
 			},
 		},
 		{
@@ -56,7 +56,7 @@ func TestTransactionEncoding(t *testing.T) {
 					felt.FromUint64[felt.Felt](5),
 					felt.FromUint64[felt.Felt](6),
 				},
-				Version: felt.NewFromUint64[core.TransactionVersion](7),
+				Version: felt.NewFromUint64[felt.TransactionVersion](7),
 			},
 		},
 		{
@@ -73,7 +73,7 @@ func TestTransactionEncoding(t *testing.T) {
 				},
 				MaxFee:             felt.NewFromUint64[felt.Felt](6),
 				ContractAddress:    felt.NewFromUint64[felt.Address](7),
-				Version:            felt.NewFromUint64[core.TransactionVersion](8),
+				Version:            felt.NewFromUint64[felt.TransactionVersion](8),
 				EntryPointSelector: felt.NewFromUint64[felt.Felt](9),
 				Nonce:              felt.NewFromUint64[felt.Felt](10),
 			},
@@ -90,7 +90,7 @@ func TestTransactionEncoding(t *testing.T) {
 						felt.FromUint64[felt.Felt](5),
 						felt.FromUint64[felt.Felt](6),
 					},
-					Version: felt.NewFromUint64[core.TransactionVersion](7),
+					Version: felt.NewFromUint64[felt.TransactionVersion](7),
 				},
 				MaxFee: felt.NewFromUint64[felt.Felt](8),
 				TransactionSignature: []felt.Felt{
@@ -111,7 +111,7 @@ func TestTransactionEncoding(t *testing.T) {
 					felt.FromUint64[felt.Felt](5),
 					felt.FromUint64[felt.Felt](6),
 				},
-				Version: felt.NewFromUint64[core.TransactionVersion](7),
+				Version: felt.NewFromUint64[felt.TransactionVersion](7),
 			},
 		},
 	}
@@ -160,7 +160,7 @@ func TestVerifyTransactionHash(t *testing.T) {
 	t.Run("contains bad transaction", func(t *testing.T) {
 		badTxn0 := new(core.DeclareTransaction)
 		*badTxn0 = *txn0.(*core.DeclareTransaction)
-		badTxn0.Version = felt.NewFromUint64[core.TransactionVersion](18)
+		badTxn0.Version = felt.NewFromUint64[felt.TransactionVersion](18)
 
 		badTxn1 := new(core.L1HandlerTransaction)
 		*badTxn1 = *txn3.(*core.L1HandlerTransaction)
@@ -279,19 +279,18 @@ func BenchmarkTransactionV3Hash(b *testing.B) {
 }
 
 func TestTransactionVersion(t *testing.T) {
-	f := felt.NewUnsafeFromString[felt.Felt]("0x100000000000000000000000000000002")
-	v := (*core.TransactionVersion)(f)
+	v := felt.NewUnsafeFromString[felt.TransactionVersion]("0x100000000000000000000000000000002")
 
-	assert.True(t, core.HasQueryBit(v))
-	assert.True(t, core.IsVersion(v, 2))
-	assert.False(t, core.IsVersion(v, 1))
-	assert.False(t, core.IsVersion(v, 0))
+	assert.True(t, core.TransactionVersionHasQueryBit(v))
+	assert.True(t, core.TransactionVersionIs(v, 2))
+	assert.False(t, core.TransactionVersionIs(v, 1))
+	assert.False(t, core.TransactionVersionIs(v, 0))
 
-	withoutQBit := core.WithoutQueryBit(v)
-	assert.False(t, core.HasQueryBit(&withoutQBit))
-	assert.True(t, core.IsVersion(&withoutQBit, 2))
-	assert.False(t, core.IsVersion(&withoutQBit, 1))
-	assert.False(t, core.IsVersion(&withoutQBit, 0))
+	withoutQBit := core.TransactionVersionWithoutQueryBit(v)
+	assert.False(t, core.TransactionVersionHasQueryBit(&withoutQBit))
+	assert.True(t, core.TransactionVersionIs(&withoutQBit, 2))
+	assert.False(t, core.TransactionVersionIs(&withoutQBit, 1))
+	assert.False(t, core.TransactionVersionIs(&withoutQBit, 0))
 }
 
 func TestMessageHash(t *testing.T) {
