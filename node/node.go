@@ -26,6 +26,7 @@ import (
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/db/pebblev2"
 	"github.com/NethermindEth/juno/db/remote"
+	"github.com/NethermindEth/juno/db/typed/value"
 	"github.com/NethermindEth/juno/feed"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mempool"
@@ -203,6 +204,7 @@ func New(cfg *Config, version string, logLevel *log.Level) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	value.SetFallbackLogger(logger)
 
 	if cfg.DisableSync {
 		if cfg.Sequencer {
