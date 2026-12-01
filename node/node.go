@@ -125,6 +125,7 @@ type Config struct {
 	DBCompactionConcurrency string `mapstructure:"db-compaction-concurrency"`
 	DBMemtableSize          uint   `mapstructure:"db-memtable-size"`
 	DBMemtableCount         uint   `mapstructure:"db-memtable-count"`
+	DBFastCBORReads         bool   `mapstructure:"db-fast-cbor-reads"`
 	DBCompression           string `mapstructure:"db-compression"`
 
 	GatewayAPIKey   string `mapstructure:"gw-api-key"`
@@ -204,7 +205,7 @@ func New(cfg *Config, version string, logLevel *log.Level) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
-	value.SetFallbackLogger(logger)
+	value.ConfigureFastReads(cfg.DBFastCBORReads, logger)
 
 	if cfg.DisableSync {
 		if cfg.Sequencer {
