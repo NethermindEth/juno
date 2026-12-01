@@ -155,6 +155,11 @@ func (z *Typed[K]) SetString(number string) (*Typed[K], error) {
 		}
 	}
 
+	// FillBytes drops the sign, so "-1" would silently become 1
+	if vv.Sign() < 0 {
+		return z, errors.New("can't parse a negative value into a felt: " + number)
+	}
+
 	if vv.BitLen() > fp.Bits {
 		return z, errors.New("can't fit in felt: " + number)
 	}
