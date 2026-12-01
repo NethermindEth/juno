@@ -22,9 +22,7 @@ import (
 // smallMontgomery has the Montgomery form of the values 0 to 23, so reading one is a copy.
 var smallMontgomery = func() (table [info1Byte][Limbs]uint64) {
 	for i := range table {
-		var element fp.Element
-		element.SetUint64(uint64(i))
-		table[i] = element
+		table[i] = felt.FromUint64[felt.Felt](uint64(i))
 	}
 	return table
 }()
