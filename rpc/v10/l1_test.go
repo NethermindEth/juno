@@ -2,6 +2,7 @@ package rpcv10_test
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"testing"
 
@@ -12,8 +13,10 @@ import (
 	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/core/pending"
 	"github.com/NethermindEth/juno/db"
+	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/l1/eth"
 	"github.com/NethermindEth/juno/mocks"
+	"github.com/NethermindEth/juno/rpc/rpccore"
 	rpc "github.com/NethermindEth/juno/rpc/v10"
 	"github.com/NethermindEth/juno/starknet"
 	"github.com/NethermindEth/juno/sync/preconfirmed"
@@ -29,6 +32,10 @@ func TestGetMessageStatus(t *testing.T) {
 	mockL1Client := mocks.NewMockL1Client(mockCtrl)
 	mockSyncReader := mocks.NewMockSyncReader(mockCtrl)
 	handler := rpc.New(mockReader, mockSyncReader, nil, nil).WithL1Client(mockL1Client)
+	var currentNetwork *networks.Network
+	mockReader.EXPECT().Network().DoAndReturn(
+		func() *networks.Network { return currentNetwork },
+	).AnyTimes()
 
 	//nolint:lll // Long path name
 	rawL1Receipt, err := os.ReadFile(
@@ -119,6 +126,7 @@ func TestGetMessageStatus(t *testing.T) {
 				gomock.Any(),
 				gomock.Any(),
 			).Return(test.l1TxnReceipt, nil)
+			currentNetwork = &test.network
 			for i, msg := range test.msgs {
 				mockReader.EXPECT().L1HandlerTxnHash(&test.msgHashes[i]).Return(
 					*msg.L1HandlerHash,
@@ -157,7 +165,10 @@ func TestGetMessageStatus(t *testing.T) {
 			"0xdb80dd488acf86d17c747445b0eabb5d57c541d3bd7b6b87af987858e5066b2b",
 		)
 		mockL1Client.EXPECT().TransactionReceipt(gomock.Any(), gomock.Any()).Return(
-			eth.Receipt{Logs: []eth.Log{{Topics: []eth.Hash{sig}}}}, nil,
+			eth.Receipt{Logs: []eth.Log{{
+				Address: networks.Mainnet.CoreContractAddress,
+				Topics:  []eth.Hash{sig},
+			}}}, nil,
 		)
 		msgStatuses, rpcErr := handler.GetMessageStatus(t.Context(), &eth.Hash{})
 		require.Nil(t, rpcErr)
@@ -238,8 +249,15 @@ func TestGetMessageStatus(t *testing.T) {
 					WithL1Client(l1Client).
 					WithFeeder(feederReader)
 
+				// The cases mix mainnet and sepolia logs; give them one core contract.
+				logs := make([]eth.Log, len(tt.logs))
+				copy(logs, tt.logs)
+				for i := range logs {
+					logs[i].Address = networks.Mainnet.CoreContractAddress
+				}
+				reader.EXPECT().Network().Return(&networks.Mainnet).AnyTimes()
 				l1Client.EXPECT().TransactionReceipt(gomock.Any(), gomock.Any()).
-					Return(eth.Receipt{Logs: tt.logs}, nil)
+					Return(eth.Receipt{Logs: logs}, nil)
 
 				emptyChain := preconfirmed.ChainReader{}
 				syncReader.EXPECT().ReadPreConfirmedChain().
@@ -271,5 +289,108 @@ func TestGetMessageStatus(t *testing.T) {
 				require.JSONEq(t, tt.wantJSON, string(encoded))
 			})
 		}
+	})
+
+	t.Run("l1 handler hash from the l1 log on an index miss", func(t *testing.T) {
+		// Handler of the message in l1TxnReceipt (mainnet block 763497).
+		handlerHash := felt.NewUnsafeFromString[felt.TransactionHash](
+			"0xc470e30f97f64255a62215633e35a7c6ae10332a9011776dde1143ab0202c3",
+		)
+		emptyChain := preconfirmed.ChainReader{}
+		tests := []struct {
+			name      string
+			indexErr  error
+			setup     func(*mocks.MockReader, *mocks.MockSyncReader, *mocks.MockFeederReader)
+			wantJSON  string
+			wantError *jsonrpc.Error
+		}{
+			{
+				name:     "handler in pre_confirmed",
+				indexErr: db.ErrKeyNotFound,
+				setup: func(_ *mocks.MockReader, s *mocks.MockSyncReader, _ *mocks.MockFeederReader) {
+					s.EXPECT().ReadPreConfirmedChain().Return(mustNewChain(t, &pending.PreConfirmed{
+						Block: &core.Block{
+							Header: &core.Header{Number: 763498, TransactionCount: 1},
+							Transactions: []core.Transaction{
+								&core.L1HandlerTransaction{TransactionHash: handlerHash},
+							},
+							Receipts: []*core.TransactionReceipt{{TransactionHash: handlerHash}},
+						},
+					}), nil)
+				},
+				wantJSON: `[{"transaction_hash":"` + handlerHash.String() + `",
+					"finality_status":"PRE_CONFIRMED","execution_status":"SUCCEEDED"}]`,
+			},
+			{
+				name:     "handler unknown to L2",
+				indexErr: db.ErrKeyNotFound,
+				setup: func(r *mocks.MockReader, s *mocks.MockSyncReader, f *mocks.MockFeederReader) {
+					s.EXPECT().ReadPreConfirmedChain().Return(emptyChain, nil)
+					s.EXPECT().RequestPreConfirmedChain().Return(emptyChain, nil)
+					r.EXPECT().BlockNumberAndIndexByTxHash(handlerHash).
+						Return(uint64(0), uint64(0), db.ErrKeyNotFound).Times(2)
+					f.EXPECT().TransactionStatus(gomock.Any(), handlerHash).
+						Return(starknet.TransactionStatus{FinalityStatus: starknet.NotReceived}, nil)
+				},
+				wantError: rpccore.ErrTxnHashNotFound,
+			},
+			{
+				name:      "index read failure",
+				indexErr:  errors.New("disk on fire"),
+				setup:     func(*mocks.MockReader, *mocks.MockSyncReader, *mocks.MockFeederReader) {},
+				wantError: jsonrpc.Err(jsonrpc.InternalError, nil),
+			},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.name, func(t *testing.T) {
+				ctrl := gomock.NewController(t)
+				reader := mocks.NewMockReader(ctrl)
+				syncReader := mocks.NewMockSyncReader(ctrl)
+				l1Client := mocks.NewMockL1Client(ctrl)
+				feederReader := mocks.NewMockFeederReader(ctrl)
+				handler := rpc.New(reader, syncReader, nil, nil).
+					WithL1Client(l1Client).
+					WithFeeder(feederReader)
+
+				l1Client.EXPECT().TransactionReceipt(gomock.Any(), gomock.Any()).
+					Return(l1TxnReceipt, nil)
+				reader.EXPECT().Network().Return(&networks.Mainnet).AnyTimes()
+				reader.EXPECT().L1HandlerTxnHash(gomock.Any()).
+					Return(felt.TransactionHash{}, tt.indexErr)
+				tt.setup(reader, syncReader, feederReader)
+
+				got, rpcErr := handler.GetMessageStatus(t.Context(), &eth.Hash{})
+				if tt.wantError != nil {
+					require.Nil(t, got)
+					require.NotNil(t, rpcErr)
+					require.Equal(t, tt.wantError.Code, rpcErr.Code)
+					return
+				}
+				require.Nil(t, rpcErr)
+				encoded, err := json.Marshal(got)
+				require.NoError(t, err)
+				require.JSONEq(t, tt.wantJSON, string(encoded))
+			})
+		}
+	})
+
+	t.Run("ignores LogMessageToL2 logs not emitted by the core contract", func(t *testing.T) {
+		foreign := eth.Receipt{Logs: make([]eth.Log, len(l1TxnReceipt.Logs))}
+		copy(foreign.Logs, l1TxnReceipt.Logs)
+		for i := range foreign.Logs {
+			foreign.Logs[i].Address = eth.AddressFromString("0x00000000000000000000000000000000deadbeef")
+		}
+
+		ctrl := gomock.NewController(t)
+		reader := mocks.NewMockReader(ctrl)
+		l1Client := mocks.NewMockL1Client(ctrl)
+		handler := rpc.New(reader, mocks.NewMockSyncReader(ctrl), nil, nil).WithL1Client(l1Client)
+		l1Client.EXPECT().TransactionReceipt(gomock.Any(), gomock.Any()).Return(foreign, nil)
+		reader.EXPECT().Network().Return(&networks.Mainnet).AnyTimes()
+
+		got, rpcErr := handler.GetMessageStatus(t.Context(), &eth.Hash{})
+		require.Nil(t, rpcErr)
+		require.Empty(t, got)
 	})
 }
