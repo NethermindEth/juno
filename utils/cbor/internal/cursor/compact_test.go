@@ -6,18 +6,18 @@ import (
 	"math/rand/v2"
 	"testing"
 
+	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/utils/cbor/internal/cursor"
-	"github.com/consensys/gnark-crypto/ecc/stark-curve/fp"
 	"github.com/stretchr/testify/require"
 )
 
 // montgomery returns the limbs of the felt whose canonical big-endian value is value.
 func montgomery(t *testing.T, value []byte) [cursor.Limbs]uint64 {
 	t.Helper()
-	var padded [32]byte
-	copy(padded[32-len(value):], value)
-	element, err := fp.BigEndian.Element(&padded)
-	require.NoError(t, err)
+	var padded [felt.Bytes]byte
+	copy(padded[len(padded)-len(value):], value)
+	var element felt.Felt
+	require.NoError(t, element.SetBytesCanonical(padded[:]))
 	return element
 }
 

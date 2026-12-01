@@ -5,7 +5,6 @@ import (
 	"math/big"
 
 	"github.com/NethermindEth/juno/core/felt"
-	"github.com/consensys/gnark-crypto/ecc/stark-curve/fp"
 )
 
 // The compact form of a felt, as core/felt writes it. Each value has exactly one encoding, and the
@@ -29,9 +28,9 @@ var smallMontgomery = func() (table [info1Byte][Limbs]uint64) {
 
 // rSquare is R squared modulo the field, with R = 2^256. Multiplying a canonical value by it gives
 // its Montgomery form.
-var rSquare = func() fp.Element {
-	var element fp.Element
-	element.SetBigInt(new(big.Int).Lsh(big.NewInt(1), 8*fp.Bytes))
+var rSquare = func() felt.Felt {
+	var element felt.Felt
+	element.SetBigInt(new(big.Int).Lsh(big.NewInt(1), 8*felt.Bytes))
 	return element
 }()
 
@@ -39,8 +38,8 @@ var rSquare = func() fp.Element {
 // at most felt.MaxCanonicalByteLen of them, so the value is below the modulus and needs no padded
 // copy or range check.
 func setTrimmed(dst *[Limbs]uint64, body []byte) {
-	element := (*fp.Element)(dst)
-	*element = fp.Element{}
+	element := (*felt.Felt)(dst)
+	*element = felt.Felt{}
 	n, i := len(body), 0
 	for ; n >= 8; i++ {
 		element[i] = binary.BigEndian.Uint64(body[n-8:])
@@ -106,7 +105,7 @@ func (c *Cursor) compactLimbs(dst *[Limbs]uint64) error {
 	default:
 		return c.fail(ErrUnsupported, "length head 0x%02x is wider than a byte, or indefinite", head)
 	}
-	if length > fp.Bytes {
+	if length > felt.Bytes {
 		return c.fail(ErrUnsupported, "byte string of %d bytes is longer than a felt", length)
 	}
 	if len(buf)-offset < length {
@@ -115,7 +114,7 @@ func (c *Cursor) compactLimbs(dst *[Limbs]uint64) error {
 
 	body := buf[offset : offset+length]
 	switch {
-	case length == fp.Bytes:
+	case length == felt.Bytes:
 		limbs := [Limbs]uint64{
 			binary.BigEndian.Uint64(body[24:]),
 			binary.BigEndian.Uint64(body[16:]),
