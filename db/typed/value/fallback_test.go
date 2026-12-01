@@ -36,8 +36,25 @@ type unreadable struct {
 
 func TestUnmarshalFast(t *testing.T) {
 	reports := new(warnings)
-	value.SetFallbackLogger(reports)
-	t.Cleanup(func() { value.SetFallbackLogger(nil) })
+	value.ConfigureFastReads(false, reports)
+
+	t.Run("disabled reads use fxamacker directly", func(t *testing.T) {
+		want := unreadable{N: 3}
+		data := marshal(t, want)
+		var got unreadable
+		require.NoError(t, value.UnmarshalWithFallback(data, &got))
+		require.Equal(t, want, got)
+
+		var first unreadable
+		rest, err := value.UnmarshalFirstWithFallback(append(data, 0x07), &first)
+		require.NoError(t, err)
+		require.Equal(t, want, first)
+		require.Equal(t, []byte{0x07}, rest)
+		require.Zero(t, reports.n.Load())
+	})
+
+	value.ConfigureFastReads(true, reports)
+	t.Cleanup(func() { value.ConfigureFastReads(false, nil) })
 
 	t.Run("a value fastcbor reads is not reported", func(t *testing.T) {
 		data := marshal(t, plainRecord{A: 1})
@@ -66,8 +83,8 @@ func TestUnmarshalFast(t *testing.T) {
 
 func TestUnmarshalFirstFast(t *testing.T) {
 	reports := new(warnings)
-	value.SetFallbackLogger(reports)
-	t.Cleanup(func() { value.SetFallbackLogger(nil) })
+	value.ConfigureFastReads(true, reports)
+	t.Cleanup(func() { value.ConfigureFastReads(false, nil) })
 
 	var got plainRecord
 	rest, err := value.UnmarshalFirstWithFallback(append(marshal(t, plainRecord{A: 5}), 0x07), &got)
