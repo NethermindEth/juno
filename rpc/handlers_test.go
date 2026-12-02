@@ -2,6 +2,7 @@ package rpc
 
 import (
 	"context"
+	"net/http/httptest"
 	"reflect"
 	"testing"
 	"time"
@@ -17,7 +18,9 @@ import (
 	"github.com/NethermindEth/juno/sync"
 	"github.com/NethermindEth/juno/sync/preconfirmed"
 	"github.com/NethermindEth/juno/utils/log"
+	"github.com/coder/websocket"
 	"github.com/go-playground/validator/v10"
+	"github.com/sourcegraph/conc/pool"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -173,5 +176,56 @@ func assertValidatorCompatible(
 
 	case reflect.Map:
 		assertValidatorCompatible(t, v, actualType.Elem(), methodName, paramIdx, visited)
+	}
+}
+
+// TestSubscribeNewTransactionReceiptsPositionalParams checks that positional params of
+// starknet_subscribeNewTransactionReceipts follow the spec order: finality_status, then
+// sender_address.
+func TestSubscribeNewTransactionReceiptsPositionalParams(t *testing.T) {
+	t.Parallel()
+
+	const request = `{"jsonrpc":"2.0","id":1,` +
+		`"method":"starknet_subscribeNewTransactionReceipts",` +
+		`"params":[["ACCEPTED_ON_L2"],["0x1"]]}`
+	const subscriptionID = "42"
+	const want = `{"jsonrpc":"2.0","result":"42","id":1}`
+
+	logger := log.NewNopZapLogger()
+	idGen := func() string { return subscriptionID }
+	handler := &Handler{
+		rpcv9Handler:  rpcv9.New(nil, nil, nil, logger).WithIDGen(idGen),
+		rpcv10Handler: rpcv10.New(nil, nil, nil, logger).WithIDGen(idGen),
+		version:       "test",
+	}
+
+	methodsV10, _ := handler.MethodsV0_10()
+	methodsV09, _ := handler.MethodsV0_9()
+
+	for name, methods := range map[string][]jsonrpc.Method{
+		"v0.10": methodsV10,
+		"v0.9":  methodsV09,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			server := jsonrpc.NewServer(pool.New().WithMaxGoroutines(1), logger)
+			require.NoError(t, server.RegisterMethods(methods...))
+
+			httpSrv := httptest.NewServer(jsonrpc.NewWebsocket(server, nil, logger))
+			t.Cleanup(httpSrv.Close)
+
+			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+			t.Cleanup(cancel)
+
+			conn, _, err := websocket.Dial(ctx, httpSrv.URL, nil) //nolint:bodyclose
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = conn.CloseNow() })
+
+			require.NoError(t, conn.Write(ctx, websocket.MessageText, []byte(request)))
+			_, got, err := conn.Read(ctx)
+			require.NoError(t, err)
+			require.JSONEq(t, want, string(got))
+		})
 	}
 }
