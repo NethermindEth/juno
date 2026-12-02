@@ -13,23 +13,22 @@ import (
 )
 
 // feltForms returns both stored forms independently of the linked encoder.
-func feltForms(value felt.Felt) map[string][]byte {
-	legacy := []byte{0x84}
+func feltForms(value *felt.Felt) map[string][]byte {
+	legacy := []byte{headLimbs}
 	for _, limb := range value {
-		legacy = binary.BigEndian.AppendUint64(append(legacy, 0x1b), limb)
+		legacy = binary.BigEndian.AppendUint64(append(legacy, headUint64), limb)
 	}
 	canonical := value.MinimalBytes()
 	var compact []byte
-	switch {
-	case len(canonical) == 1 && canonical[0] < 24:
+	switch n := len(canonical); {
+	case n == 1 && canonical[0] < 24:
 		compact = canonical
-	case len(canonical) <= 30:
-		compact = append([]byte{0x40 | byte(len(canonical))}, canonical...)
-		if len(canonical) >= 24 {
-			compact = append([]byte{0x58, byte(len(canonical))}, canonical...)
-		}
+	case n < 24:
+		compact = append([]byte{headShortBytes | byte(n)}, canonical...)
+	case n <= felt.MaxCanonicalByteLen:
+		compact = append([]byte{headBytes, byte(n)}, canonical...)
 	default:
-		compact = []byte{0x58, 32}
+		compact = []byte{headBytes, felt.Bytes}
 		for i := len(value) - 1; i >= 0; i-- {
 			compact = binary.BigEndian.AppendUint64(compact, value[i])
 		}
@@ -51,7 +50,7 @@ func TestFeltWidthsAcrossReaders(t *testing.T) {
 		values = append(values, felt.FromBytes[felt.Felt](raw))
 	}
 	for i, value := range values {
-		for form, data := range feltForms(value) {
+		for form, data := range feltForms(&value) {
 			t.Run(fmt.Sprintf("%d/%s", i, form), func(t *testing.T) {
 				var fast, reference, got felt.Felt
 				require.NoError(t, fastcbor.Unmarshal(data, &fast))
@@ -70,7 +69,7 @@ func TestFeltWidthsAcrossReaders(t *testing.T) {
 				require.NoError(t, fastcbor.Unmarshal(data, &address))
 				require.Equal(t, felt.Address(value), address)
 
-				slice := append([]byte{0x82}, data...)
+				slice := append([]byte{headArrayOf2}, data...)
 				slice = append(slice, data...)
 				var list []felt.Felt
 				require.NoError(t, fastcbor.Unmarshal(slice, &list))
@@ -80,7 +79,7 @@ func TestFeltWidthsAcrossReaders(t *testing.T) {
 				require.NoError(t, err)
 				require.Equal(t, list, limbs)
 
-				mapping := append([]byte{0xa1}, data...)
+				mapping := append([]byte{headMapOf1}, data...)
 				mapping = append(mapping, data...)
 				var pairs map[felt.Felt]felt.Felt
 				require.NoError(t, fastcbor.Unmarshal(mapping, &pairs))

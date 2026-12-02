@@ -136,9 +136,6 @@ func (p *planner) interfaceReader(t reflect.Type, path string) fieldReader {
 // does.
 const mapMaxElemBytes = 128
 
-// inlineKey is where a map key is read into, enough for a felt.
-type inlineKey = [4]uint64
-
 // pointerFree reports whether a value of type t holds no pointer.
 func pointerFree(t reflect.Type) bool {
 	switch t.Kind() {
@@ -217,7 +214,7 @@ func (p *planner) mapReader(t reflect.Type, path string) fieldReader {
 		}
 	}
 	inCursor := pointerFree(keyType) && selfContained(keyType) &&
-		keyType.Size() <= unsafe.Sizeof(inlineKey{}) && keyType.Align() <= 8
+		keyType.Size() <= unsafe.Sizeof(limbs{}) && keyType.Align() <= int(unsafe.Alignof(limbs{}))
 	return func(r *cursor.Cursor, dst unsafe.Pointer) error {
 		if r.Null() {
 			*(*unsafe.Pointer)(dst) = nil
@@ -238,7 +235,7 @@ func (p *planner) mapReader(t reflect.Type, path string) fieldReader {
 				return cursor.ErrUnsupported
 			}
 			if inCursor {
-				*(*inlineKey)(key) = inlineKey{}
+				*(*limbs)(key) = limbs{}
 			} else {
 				typedmemclr(keyRuntime, key)
 			}
@@ -285,7 +282,7 @@ func integerKeyedMap(
 				return err
 			}
 			var slot unsafe.Pointer
-			if bits == 32 {
+			if bits == keyBits32 {
 				if key > math.MaxUint32 {
 					return cursor.ErrType
 				}
@@ -456,8 +453,8 @@ func (p *planner) fillIntKeyed(plan *structPlan, t reflect.Type, path string) bo
 	if !ok {
 		return false
 	}
-	if len(keys) == 0 || len(keys) > 64 {
-		p.fail("%s: %v has no field keyed by an integer, or more than 64", path, t)
+	if len(keys) == 0 || len(keys) > keyBits64 {
+		p.fail("%s: %v has no field keyed by an integer, or more than %d", path, t, keyBits64)
 		return false
 	}
 	plan.intKeys = keys
@@ -499,7 +496,7 @@ func (p *structPlan) readIntKeys(r *cursor.Cursor, base unsafe.Pointer) error {
 // intKeyField reads a key and returns the field it names, or -1. Integer keys are read as int64,
 // and text keys must be UTF-8.
 func (p *structPlan) intKeyField(r *cursor.Cursor) (int, error) {
-	if head, err := r.Peek(); err != nil || head&0xe0 != cursor.MajorUint {
+	if head, err := r.Peek(); err != nil || head&cursor.MajorMask != cursor.MajorUint {
 		_, _, err := r.Key()
 		return -1, err
 	}

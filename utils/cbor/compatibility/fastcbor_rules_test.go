@@ -146,7 +146,7 @@ func TestMapsKeyedByIntegers(t *testing.T) {
 	}
 	// under returns a map that holds the given bytes under the given key.
 	under := func(name string, m []byte) []byte {
-		return append(append([]byte{0xa1, 0x60 | byte(len(name))}, name...), m...)
+		return append(append([]byte{headMapOf1, headShortText | byte(len(name))}, name...), m...)
 	}
 	supported := map[string][]byte{
 		"normal": marshal(t, maps{

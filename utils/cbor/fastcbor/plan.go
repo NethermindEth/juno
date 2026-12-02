@@ -169,12 +169,13 @@ func (p *structPlan) read(r *cursor.Cursor, base unsafe.Pointer) error {
 // readPart reads a projection, looking through a tag on the record. Tags 0 to 3 (time and bignum)
 // and chains of tags are errors.
 func (p *structPlan) readPart(r *cursor.Cursor, base unsafe.Pointer) error {
-	if head, err := r.Peek(); err == nil && head&0xe0 == cursor.MajorTag {
+	if head, err := r.Peek(); err == nil && head&cursor.MajorMask == cursor.MajorTag {
 		tag, err := r.Tag()
 		if err != nil {
 			return err
 		}
-		if next, err := r.Peek(); tag <= 3 || (err == nil && next&0xe0 == cursor.MajorTag) {
+		next, err := r.Peek()
+		if tag <= cursor.TagNegativeBignum || (err == nil && next&cursor.MajorMask == cursor.MajorTag) {
 			return cursor.ErrUnsupported
 		}
 	}

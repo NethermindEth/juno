@@ -71,7 +71,7 @@ func readUint32[T ~uint32](r *cursor.Cursor, dst *T) error {
 	if err != nil {
 		return err
 	}
-	if value > 1<<32-1 {
+	if value > math.MaxUint32 {
 		return cursor.ErrType
 	}
 	*dst = T(value)
