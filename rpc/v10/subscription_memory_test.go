@@ -84,7 +84,7 @@ func TestSubscriptionMemoryEstimateCoversRealUsage(t *testing.T) {
 			return err
 		}},
 		{"receipts, 1024 senders", func(h *rpcv10.Handler, ctx context.Context) *jsonrpc.Error {
-			_, err := h.SubscribeNewTransactionReceipts(ctx, addrs(1024), nil)
+			_, err := h.SubscribeNewTransactionReceipts(ctx, nil, addrs(1024))
 			return err
 		}},
 	}
