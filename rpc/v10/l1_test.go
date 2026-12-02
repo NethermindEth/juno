@@ -161,6 +161,9 @@ func TestGetMessageStatus(t *testing.T) {
 		// LogMessageToL2 must have 4 topics. A log carrying the signature
 		// in Topics[0] but missing the indexed fields used to panic on
 		// Topics[1..3] indexing; now it should be skipped.
+		// The log comes from the mainnet core contract, so the address filter lets it
+		// through and the topic count check is what skips it.
+		currentNetwork = &networks.Mainnet
 		sig := eth.HashFromString(
 			"0xdb80dd488acf86d17c747445b0eabb5d57c541d3bd7b6b87af987858e5066b2b",
 		)
