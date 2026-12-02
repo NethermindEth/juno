@@ -125,7 +125,7 @@ func TestLimbSliceRejectsAnElementThatIsNotAFelt(t *testing.T) {
 	c := cursor.NewCursor([]byte{
 		0x82,                         // array of 2
 		0x84, 0x01, 0x02, 0x03, 0x04, // [1, 2, 3, 4]
-		0x01,                   // the integer 1, not a felt
+		0x61, 0x61, // the text "a", not a felt
 		0xf6, 0xf6, 0xf6, 0xf6, // nulls, so that the count is believed
 	})
 
