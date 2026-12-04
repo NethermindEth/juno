@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/utils/cbor/fxamacker"
 )
@@ -87,6 +88,12 @@ type fuzzedSkewed struct {
 
 type fuzzedSelfPtrs struct{ SelfPtrs []*selfInt }
 
+type fuzzedRecord struct {
+	ByID     map[uint32]*fuzzedInner
+	Children []*fuzzedInner
+	Tx       core.Transaction
+}
+
 // fuzzedCase has two fields whose names differ only in case, which fastcbor refuses to plan.
 type fuzzedCase struct {
 	First  uint64 `cbor:"name"`
@@ -100,9 +107,8 @@ type fuzzedZero struct {
 }
 
 // FuzzStructsMatchFxamacker reads arbitrary bytes into a struct with fastcbor and with fxamacker.
-// Both must fail, or both succeed with equal values. Which field a key names (exact match first,
-// then ignoring case), what an unknown key skips and which of two keys naming a field wins are all
-// decided by fxamacker, and fastcbor must agree.
+// Every successful fastcbor read must match fxamacker. Fastcbor may refuse an input, in which
+// case it must leave the destination zero so the caller can retry.
 func FuzzStructsMatchFxamacker(f *testing.F) {
 	full, err := fxamacker.Marshal(fuzzed{
 		Fee: 5, Name: "n", Items: []uint64{1, 2}, Hash: *new(felt.Felt).SetUint64(7), Flag: true,
@@ -117,6 +123,12 @@ func FuzzStructsMatchFxamacker(f *testing.F) {
 		fuzzedSelf{},
 		fuzzedSkewed{Skewed: skewedFelt{42}, Pointer: &skewedFelt{42}, Many: []skewedFelt{{42}, {5}}},
 		fuzzedSelfPtrs{SelfPtrs: []*selfInt{{N: 3}, nil}},
+		fuzzedRecord{
+			ByID:     map[uint32]*fuzzedInner{1: {A: 5}, 2: nil},
+			Children: []*fuzzedInner{{A: 7}, nil},
+			Tx:       &core.InvokeTransaction{},
+		},
+		core.BlockTransactionsIndexes{Transactions: []int{0, 5}, Receipts: []int{0, 2}},
 	} {
 		encoded, err := fxamacker.Marshal(seed)
 		if err != nil {
@@ -149,6 +161,8 @@ func FuzzStructsMatchFxamacker(f *testing.F) {
 		compare[fuzzedSelf](t, data)
 		compare[fuzzedSkewed](t, data)
 		compare[fuzzedSelfPtrs](t, data)
+		compare[fuzzedRecord](t, data)
+		compare[core.BlockTransactionsIndexes](t, data)
 		compare[fuzzedCase](t, data)
 		compare[fuzzedZero](t, data)
 	})

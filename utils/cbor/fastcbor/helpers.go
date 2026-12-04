@@ -1,7 +1,6 @@
 package fastcbor
 
 import (
-	"math"
 	"unsafe"
 
 	"github.com/NethermindEth/juno/utils/cbor/internal/cursor"
@@ -38,88 +37,33 @@ func readSigned[T ~int | ~int8 | ~int16 | ~int32 | ~int64](r *cursor.Cursor, dst
 	if r.Null() {
 		return nil
 	}
+	pos := r.Pos()
 	value, err := r.Int64()
 	if err != nil {
 		return err
 	}
 	n := T(value)
 	if int64(n) != value {
-		return cursor.ErrType
+		return cursor.ErrorAt(cursor.ErrType, pos, "integer %d overflows %T", value, T(0))
 	}
 	*dst = n
 	return nil
 }
 
-func readUint64(r *cursor.Cursor, dst *uint64) error {
+func readUnsigned[T ~uint | ~uint8 | ~uint16 | ~uint32 | ~uint64](r *cursor.Cursor, dst *T) error {
 	if r.Null() {
-		return nil // null leaves a plain field as it was
+		return nil
 	}
+	pos := r.Pos()
 	value, err := r.Uint64()
 	if err != nil {
 		return err
 	}
-	*dst = value
-	return nil
-}
-
-// readUint reads an unsigned integer into any type whose underlying type is uint.
-func readUint[T ~uint](r *cursor.Cursor, dst *T) error {
-	if r.Null() {
-		return nil // null leaves a plain field as it was
+	n := T(value)
+	if uint64(n) != value {
+		return cursor.ErrorAt(cursor.ErrType, pos, "integer %d overflows %T", value, T(0))
 	}
-	value, err := r.Uint64()
-	if err != nil {
-		return err
-	}
-	if uint64(T(value)) != value {
-		return cursor.ErrType // wider than uint
-	}
-	*dst = T(value)
-	return nil
-}
-
-func readUint32[T ~uint32](r *cursor.Cursor, dst *T) error {
-	if r.Null() {
-		return nil // null leaves a plain field as it was
-	}
-	value, err := r.Uint64()
-	if err != nil {
-		return err
-	}
-	if value > math.MaxUint32 {
-		return cursor.ErrType
-	}
-	*dst = T(value)
-	return nil
-}
-
-func readUint16(r *cursor.Cursor, dst *uint16) error {
-	if r.Null() {
-		return nil // null leaves a plain field as it was
-	}
-	value, err := r.Uint64()
-	if err != nil {
-		return err
-	}
-	if value > math.MaxUint16 {
-		return cursor.ErrType
-	}
-	*dst = uint16(value)
-	return nil
-}
-
-func readByte(r *cursor.Cursor, dst *byte) error {
-	if r.Null() {
-		return nil // null leaves a plain field as it was
-	}
-	value, err := r.Uint64()
-	if err != nil {
-		return err
-	}
-	if value > math.MaxUint8 {
-		return cursor.ErrType
-	}
-	*dst = byte(value)
+	*dst = n
 	return nil
 }
 

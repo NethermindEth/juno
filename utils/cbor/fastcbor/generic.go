@@ -99,7 +99,9 @@ func (p *planner) interfaceReader(t reflect.Type, path string) fieldReader {
 		ptr := reflect.PointerTo(concrete)
 		if concrete.Kind() == reflect.Struct && ptr.Implements(t) {
 			variants = append(variants, variant{
-				tag: tag, typ: runtimeTypeOf(concrete), tab: itabOf(t, ptr),
+				tag:  tag,
+				typ:  runtimeTypeOf(concrete),
+				tab:  itabOf(t, ptr),
 				plan: p.structOf(concrete, concrete.String()),
 			})
 		}
@@ -112,6 +114,7 @@ func (p *planner) interfaceReader(t reflect.Type, path string) fieldReader {
 			*(*iface)(dst) = iface{}
 			return nil
 		}
+		pos := r.Pos()
 		tag, err := r.Tag()
 		if err != nil {
 			return err
@@ -128,7 +131,7 @@ func (p *planner) interfaceReader(t reflect.Type, path string) fieldReader {
 			*(*iface)(dst) = iface{tab: v.tab, data: object}
 			return nil
 		}
-		return cursor.ErrUnsupported
+		return cursor.ErrorAt(cursor.ErrUnsupported, pos, "no tag %d registered for %v", tag, t)
 	}
 }
 
@@ -182,13 +185,6 @@ func selfContained(t reflect.Type) bool {
 	return false
 }
 
-// The widths, in bits, of the integer keys that have a faster map call. A key below keyBits64 has a
-// bit in the mask that tells repeated keys.
-const (
-	keyBits32 = 32
-	keyBits64 = 64
-)
-
 // mapReader reads a map from the readers of its keys and values. An unsigned integer key of 4 or 8
 // bytes uses the runtime's faster map calls, and another key is read into one place and copied.
 //
@@ -205,15 +201,15 @@ func (p *planner) mapReader(t reflect.Type, path string) fieldReader {
 	// The runtime's integer-key calls are those the compiler uses for elements kept in the slots of
 	// the map, which they are up to mapMaxElemBytes.
 	plain := !ownEncoding(keyType) && valueType.Size() <= mapMaxElemBytes
-	if plain {
-		switch {
-		case keyType.Kind() == reflect.Uint32:
-			return integerKeyedMap(mapType, valueRuntime, readValue, keyBits32)
-		case keyType.Kind() == reflect.Uint64 || keyType.Kind() == reflect.Uint && keyType.Size() == 8:
-			return integerKeyedMap(mapType, valueRuntime, readValue, keyBits64)
-		}
+	use32BitKeys := keyType.Kind() == reflect.Uint32
+	use64BitKeys := keyType.Kind() == reflect.Uint64 ||
+		keyType.Kind() == reflect.Uint && keyType.Size() == 8
+	if plain && (use32BitKeys || use64BitKeys) {
+		return integerKeyedMap(mapType, valueRuntime, readValue, use32BitKeys)
 	}
-	inCursor := pointerFree(keyType) && selfContained(keyType) &&
+	// The GC does not scan scratch for pointers, and an external decoder could retain its address.
+	// The key must also fit the buffer and be aligned for access through its Go type.
+	fitsScratch := pointerFree(keyType) && selfContained(keyType) &&
 		keyType.Size() <= unsafe.Sizeof(limbs{}) && keyType.Align() <= int(unsafe.Alignof(limbs{}))
 	return func(r *cursor.Cursor, dst unsafe.Pointer) error {
 		if r.Null() {
@@ -226,15 +222,15 @@ func (p *planner) mapReader(t reflect.Type, path string) fieldReader {
 		}
 		out := makemap(mapType, count)
 		key := r.Scratch()
-		if !inCursor {
+		if !fitsScratch {
 			key = unsafe_New(keyRuntime)
 		}
 		for ; count > 0; count-- {
+			pos := r.Pos()
 			if r.Null() {
-				// A null key is not read.
-				return cursor.ErrUnsupported
+				return cursor.ErrorAt(cursor.ErrUnsupported, pos, "null map key")
 			}
-			if inCursor {
+			if fitsScratch {
 				*(*limbs)(key) = limbs{}
 			} else {
 				typedmemclr(keyRuntime, key)
@@ -255,11 +251,13 @@ func (p *planner) mapReader(t reflect.Type, path string) fieldReader {
 	}
 }
 
-// integerKeyedMap reads a map whose keys are unsigned integers of the given width in bits. The slot
-// of a new key is already zero. A bitmap tells which small keys were seen, and the slot of a large
-// key is always cleared.
+// bitmapWidth is the number of keys a uint64 can track for duplicate detection.
+const bitmapWidth = 64
+
+// integerKeyedMap reads a map with 32-bit or 64-bit unsigned integer keys. The slot of a new key
+// is already zero. A bitmap tracks small keys, and the slot of a large key is always cleared.
 func integerKeyedMap(
-	mapType, valueRuntime *runtimeType, readValue fieldReader, bits int,
+	mapType, valueRuntime *runtimeType, readValue fieldReader, use32BitKeys bool,
 ) fieldReader {
 	return func(r *cursor.Cursor, dst unsafe.Pointer) error {
 		if r.Null() {
@@ -273,27 +271,27 @@ func integerKeyedMap(
 		out := makemap(mapType, count)
 		var seen uint64
 		for ; count > 0; count-- {
+			pos := r.Pos()
 			if r.Null() {
-				// A null key is not read.
-				return cursor.ErrUnsupported
+				return cursor.ErrorAt(cursor.ErrUnsupported, pos, "null map key")
 			}
 			key, err := r.Uint64()
 			if err != nil {
 				return err
 			}
 			var slot unsafe.Pointer
-			if bits == keyBits32 {
+			if use32BitKeys {
 				if key > math.MaxUint32 {
-					return cursor.ErrType
+					return cursor.ErrorAt(cursor.ErrType, pos, "map key %d overflows uint32", key)
 				}
 				slot = mapassign_fast32(mapType, out, uint32(key))
 			} else {
 				slot = mapassign_fast64(mapType, out, key)
 			}
-			if key >= keyBits64 || seen&(1<<key) != 0 {
+			if key >= bitmapWidth || seen&(1<<key) != 0 {
 				typedmemclr(valueRuntime, slot)
 			}
-			if key < keyBits64 {
+			if key < bitmapWidth {
 				seen |= 1 << key
 			}
 			if err := readValue(r, slot); err != nil {
@@ -363,8 +361,8 @@ func (p *planner) fillIntKeyed(plan *structPlan, t reflect.Type, path string) bo
 	if !ok {
 		return false
 	}
-	if len(keys) == 0 || len(keys) > keyBits64 {
-		p.fail("%s: %v has no field keyed by an integer, or more than %d", path, t, keyBits64)
+	if len(keys) == 0 || len(keys) > bitmapWidth {
+		p.fail("%s: %v has no field keyed by an integer, or more than %d", path, t, bitmapWidth)
 		return false
 	}
 	plan.intKeys = keys
@@ -410,12 +408,13 @@ func (p *structPlan) intKeyField(r *cursor.Cursor) (int, error) {
 		_, _, err := r.Key()
 		return -1, err
 	}
+	pos := r.Pos()
 	key, err := r.Uint64()
 	if err != nil {
 		return -1, err
 	}
 	if key > math.MaxInt64 {
-		return -1, cursor.ErrType
+		return -1, cursor.ErrorAt(cursor.ErrType, pos, "struct key %d overflows int64", key)
 	}
 	for i := range p.intKeys {
 		if p.intKeys[i].key == key {

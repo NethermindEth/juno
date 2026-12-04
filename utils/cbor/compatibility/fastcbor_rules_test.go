@@ -12,6 +12,7 @@ import (
 	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/utils/cbor/fastcbor"
 	"github.com/NethermindEth/juno/utils/cbor/fxamacker"
+	"github.com/NethermindEth/juno/utils/cbor/internal/cursor"
 	"github.com/stretchr/testify/require"
 )
 
@@ -253,7 +254,9 @@ func TestStructsKeyedByIntegers(t *testing.T) {
 		data := enc(map[int][]uint64{1: {0, uint64(1) << 63}})
 		var want, got core.BlockTransactionsIndexes
 		require.Error(t, fxamacker.Unmarshal(data, &want))
-		require.Error(t, fastcbor.Unmarshal(data, &got))
+		err := fastcbor.Unmarshal(data, &got)
+		require.ErrorIs(t, err, cursor.ErrType)
+		require.ErrorContains(t, err, "at byte 4: index 9223372036854775808 overflows int64")
 		require.Zero(t, got)
 	})
 }
@@ -333,7 +336,9 @@ func TestTransactionInterfaceField(t *testing.T) {
 		data := marshal(t, map[string]fxamacker.RawMessage{"Tx": {0xd9, 0xff, 0xff, 0xa0}})
 		var want, got record
 		require.Error(t, fxamacker.Unmarshal(data, &want))
-		require.Error(t, fastcbor.Unmarshal(data, &got))
+		err := fastcbor.Unmarshal(data, &got)
+		require.ErrorIs(t, err, cursor.ErrUnsupported)
+		require.ErrorContains(t, err, "at byte 4: no tag 65535 registered for core.Transaction")
 		require.Nil(t, got.Tx)
 	})
 }

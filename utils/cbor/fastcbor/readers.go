@@ -81,6 +81,7 @@ func readInts(c *cursor.Cursor, dst *[]int) error {
 	for i := range out {
 		// Stored offsets are unsigned. A null leaves the element zero, and a negative integer is read as
 		// signed.
+		pos := c.Pos()
 		value, err := c.Uint64()
 		if err != nil {
 			if c.Null() {
@@ -94,7 +95,7 @@ func readInts(c *cursor.Cursor, dst *[]int) error {
 			continue
 		}
 		if value > math.MaxInt64 {
-			return cursor.ErrType
+			return cursor.ErrorAt(cursor.ErrType, pos, "index %d overflows int64", value)
 		}
 		out[i] = int(value)
 	}

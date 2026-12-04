@@ -80,7 +80,7 @@ func (f *fieldRead) readAt(r *cursor.Cursor, base unsafe.Pointer) error {
 	case opFelt:
 		return readFelt(r, (**limbs)(dst))
 	case opUint64:
-		return readUint64(r, (*uint64)(dst))
+		return readUnsigned(r, (*uint64)(dst))
 	case opFeltSlice:
 		return readFeltSlice(r, (*[]limbs)(dst))
 	case opBool:
@@ -135,7 +135,7 @@ func (p *structPlan) read(r *cursor.Cursor, base unsafe.Pointer) error {
 		case opFelt:
 			err = readFelt(r, (**limbs)(dst))
 		case opUint64:
-			err = readUint64(r, (*uint64)(dst))
+			err = readUnsigned(r, (*uint64)(dst))
 		case opFeltSlice:
 			err = readFeltSlice(r, (*[]limbs)(dst))
 		case opBool:
@@ -157,13 +157,16 @@ func (p *structPlan) read(r *cursor.Cursor, base unsafe.Pointer) error {
 // and chains of tags are errors.
 func (p *structPlan) readPart(r *cursor.Cursor, base unsafe.Pointer) error {
 	if head, err := r.Peek(); err == nil && head&cursor.MajorMask == cursor.MajorTag {
+		pos := r.Pos()
 		tag, err := r.Tag()
 		if err != nil {
 			return err
 		}
-		next, err := r.Peek()
-		if tag <= cursor.TagNegativeBignum || (err == nil && next&cursor.MajorMask == cursor.MajorTag) {
-			return cursor.ErrUnsupported
+		if tag <= cursor.TagNegativeBignum {
+			return cursor.ErrorAt(cursor.ErrUnsupported, pos, "tag %d cannot wrap a projection", tag)
+		}
+		if next, err := r.Peek(); err == nil && next&cursor.MajorMask == cursor.MajorTag {
+			return cursor.ErrorAt(cursor.ErrUnsupported, r.Pos(), "nested tag on a projection")
 		}
 	}
 	s, err := r.OpenStruct(p.fields)
@@ -301,12 +304,12 @@ func (p *planner) reader(t reflect.Type, path string) fieldReader {
 		return asFieldReader(readInts)
 	case t == reflect.TypeFor[*big.Int]():
 		return asFieldReader(readBigIntPtr)
+	case t == reflect.TypeFor[big.Int]():
+		return asFieldReader(readBigInt)
 	case t.Kind() == reflect.Interface:
 		return p.interfaceReader(t, path)
 	case t.Kind() == reflect.Map:
 		return p.mapReader(t, path)
-	case t == reflect.TypeFor[big.Int]():
-		return asFieldReader(readBigInt)
 	case t.Kind() == reflect.Struct && !hasExportedField(t):
 		return p.fail("%s: %v has no exported field to read into", path, t)
 	}
@@ -343,15 +346,15 @@ func scalarReader(t reflect.Type) fieldReader {
 	case reflect.Int64:
 		return asFieldReader(readSigned[int64])
 	case reflect.Uint64:
-		return asFieldReader(readUint64)
+		return asFieldReader(readUnsigned[uint64])
 	case reflect.Uint:
-		return asFieldReader(readUint[uint])
+		return asFieldReader(readUnsigned[uint])
 	case reflect.Uint32:
-		return asFieldReader(readUint32[uint32])
+		return asFieldReader(readUnsigned[uint32])
 	case reflect.Uint16:
-		return asFieldReader(readUint16)
+		return asFieldReader(readUnsigned[uint16])
 	case reflect.Uint8:
-		return asFieldReader(readByte)
+		return asFieldReader(readUnsigned[uint8])
 	case reflect.Array:
 		if t.Elem().Kind() == reflect.Uint8 && !ownEncoding(t.Elem()) {
 			return readByteArray(t.Len())
