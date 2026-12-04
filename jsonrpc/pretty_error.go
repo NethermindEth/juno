@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math/bits"
 	"slices"
 	"strings"
 	"unicode/utf8"
@@ -19,18 +20,21 @@ const (
 	maxContextRows = 3
 )
 
-// windowBuffer keeps the last maxWindowSize bytes read
+// windowBuffer keeps a trailing window of at most maxWindowSize bytes without
+// starting in the middle of a valid UTF-8 rune.
 type windowBuffer struct {
 	window          []byte
 	consumedBytes   int
 	newlinesSeen    int
-	linePrefixRunes int
+	linePrefixRunes int // Runes discarded from the start of the window's first line.
 }
 
 func (c *windowBuffer) Write(p []byte) (int, error) {
 	c.consumedBytes += len(p)
 	c.newlinesSeen += bytes.Count(p, []byte{'\n'})
 
+	// Leave enough input before the cut to decode a rune crossing it without
+	// needing bytes from the previous read.
 	if len(p) >= maxWindowSize+utf8.UTFMax {
 		start := nextRuneBoundary(p, len(p)-maxWindowSize)
 		c.advanceLinePrefix(c.window, p[:start])
@@ -74,6 +78,8 @@ func (c *windowBuffer) advanceLinePrefix(discardedWindow, discardedInput []byte)
 	c.linePrefixRunes += countJoinedRunes(discardedWindow, discardedInput)
 }
 
+// Count a split valid rune once while keeping invalid bytes consistent with the
+// replacement runes used to display the error, including in discarded prefixes.
 func countJoinedRunes(window, input []byte) int {
 	count := countRunes(window) + countRunes(input)
 	if len(window) == 0 || len(input) == 0 {
@@ -101,14 +107,32 @@ func countJoinedRunes(window, input []byte) int {
 func countRunes(p []byte) int {
 	const highBits = uint64(0x8080808080808080)
 	count := 0
-	for len(p) >= 32 {
-		word := binary.LittleEndian.Uint64(p) | binary.LittleEndian.Uint64(p[8:]) |
-			binary.LittleEndian.Uint64(p[16:]) | binary.LittleEndian.Uint64(p[24:])
-		if word&highBits != 0 {
-			break
+	for len(p) >= 8 {
+		if len(p) >= 32 {
+			word := binary.LittleEndian.Uint64(p) | binary.LittleEndian.Uint64(p[8:]) |
+				binary.LittleEndian.Uint64(p[16:]) | binary.LittleEndian.Uint64(p[24:])
+			if word&highBits == 0 {
+				count += 32
+				p = p[32:]
+				continue
+			}
 		}
-		count += 32
-		p = p[32:]
+		word := binary.LittleEndian.Uint64(p) & highBits
+		if word == 0 {
+			count += 8
+			p = p[8:]
+			continue
+		}
+		// Skip the ASCII prefix and decode the next non-ASCII run, then resume
+		// the word scan instead of decoding the entire buffer bytewise.
+		ascii := bits.TrailingZeros64(word) / 8
+		count += ascii
+		p = p[ascii:]
+		for len(p) > 0 && p[0] >= utf8.RuneSelf {
+			_, size := utf8.DecodeRune(p)
+			count++
+			p = p[size:]
+		}
 	}
 	return count + utf8.RuneCount(p)
 }

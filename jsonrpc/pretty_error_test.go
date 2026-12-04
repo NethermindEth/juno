@@ -2,6 +2,7 @@ package jsonrpc_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"strings"
 	"testing"
@@ -297,11 +298,19 @@ func TestHandleParseErrorLargeChunks(t *testing.T) {
 			padding: strings.Repeat("é\xa3€\xa3👍", 160),
 			message: "unexpected '@', expected a value [line 1, position 849]",
 		},
+		"sparse unicode among ASCII runs": {
+			padding: strings.Repeat(strings.Repeat("a", 62)+"é", 20),
+			message: "unexpected '@', expected a value [line 1, position 1309]",
+		},
+		"invalid UTF-8 among ASCII runs": {
+			padding: strings.Repeat(strings.Repeat("a", 63)+"\xa3", 20),
+			message: "unexpected '@', expected a value [line 1, position 1329]",
+		},
 	}
 	for desc, test := range cases {
 		t.Run(desc, func(t *testing.T) {
-			for name, chunkSize := range map[string]int{"509-byte reads": 509, "510-byte reads": 510, "511-byte reads": 511} {
-				t.Run(name, func(t *testing.T) {
+			for _, chunkSize := range []int{509, 510, 511} {
+				t.Run(fmt.Sprintf("%d-byte reads", chunkSize), func(t *testing.T) {
 					request := `{"jsonrpc":"2.0","method":"x","padding":"` + test.padding + `","id":@` + strings.Repeat("x", 96) + `}`
 					reader := &maxChunkReader{Reader: strings.NewReader(request), size: chunkSize}
 					res, httpHeader, err := server.HandleReader(t.Context(), reader)
