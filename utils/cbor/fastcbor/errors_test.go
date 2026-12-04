@@ -2,7 +2,7 @@
 // again with fxamacker rely on. A read that cannot be done is an error, and the destination is left
 // as it was or zero.
 
-package cbor_test
+package fastcbor_test
 
 import (
 	"testing"
@@ -14,14 +14,13 @@ import (
 func TestATypeItCannotReadIsUnsupported(t *testing.T) {
 	// An interface that no registered type implements has no reader.
 	type record struct {
-		X any
+		X interface{ unregistered() }
 		N uint64
 	}
-	data := marshal(t, record{X: map[string]any{"a": uint64(1)}, N: 3})
+	data := marshal(t, record{N: 3})
 	var got record
 	require.ErrorIs(t, fastcbor.Unmarshal(data, &got), fastcbor.ErrUnsupported)
 	require.Zero(t, got)
-	require.True(t, compare[record](t, data))
 }
 
 func TestADestinationThatIsNotZeroIsUnsupported(t *testing.T) {

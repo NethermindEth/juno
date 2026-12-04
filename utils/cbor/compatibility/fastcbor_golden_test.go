@@ -1,6 +1,6 @@
 // This test pins the fastcbor package to the stored bytes of the records the node reads with it.
 // Each record is read with fastcbor and must give the value the other codecs read from the same
-// bytes. To cover another type, add it to goldenCases and to fastcborDecoders.
+// bytes.
 
 package cbor_test
 
@@ -9,7 +9,12 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/NethermindEth/juno/consensus/starknet"
 	"github.com/NethermindEth/juno/core"
+	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/trie2/triedb/pathdb"
+	"github.com/NethermindEth/juno/core/trie2/trienode"
+	"github.com/NethermindEth/juno/migration"
 	"github.com/NethermindEth/juno/utils/cbor/fastcbor"
 	"github.com/stretchr/testify/require"
 )
@@ -37,6 +42,7 @@ func decodeTransactionFastcbor(data []byte, dst any) error {
 	return nil
 }
 
+// Each golden type has a decoder or an explicit nil to skip it.
 var fastcborDecoders = map[reflect.Type]func([]byte, any) error{
 	reflect.TypeFor[core.DeclareTransaction]():       decodeTransactionFastcbor,
 	reflect.TypeFor[core.DeployTransaction]():        decodeTransactionFastcbor,
@@ -48,6 +54,40 @@ var fastcborDecoders = map[reflect.Type]func([]byte, any) error{
 	reflect.TypeFor[core.TransactionReceipt]():       decodeFastcbor[core.TransactionReceipt],
 	reflect.TypeFor[core.DeclaredClassDefinition]():  decodeFastcbor[core.DeclaredClassDefinition],
 	reflect.TypeFor[core.BlockTransactionsIndexes](): decodeFastcbor[core.BlockTransactionsIndexes],
+
+	// Classes and state diffs are read through their enclosing records.
+	reflect.TypeFor[core.DeprecatedCairoClass](): nil,
+	reflect.TypeFor[core.SierraClass]():          nil,
+	reflect.TypeFor[core.StateDiff]():            nil,
+
+	// These database, journal, and WAL records use other read paths.
+	reflect.TypeFor[core.L1Head]():              nil,
+	reflect.TypeFor[core.BlockCommitments]():    nil,
+	reflect.TypeFor[migration.SchemaMetadata](): nil,
+	reflect.TypeFor[trienode.DeletedNode]():     nil,
+	reflect.TypeFor[trienode.LeafNode]():        nil,
+	reflect.TypeFor[trienode.NonLeafNode]():     nil,
+	reflect.TypeFor[pathdb.JournalNodeSet]():    nil,
+	reflect.TypeFor[pathdb.DiffJournal]():       nil,
+	reflect.TypeFor[pathdb.DiskJournal]():       nil,
+	reflect.TypeFor[pathdb.DBJournal]():         nil,
+	reflect.TypeFor[starknet.WALProposal]():     nil,
+	reflect.TypeFor[starknet.WALPrevote]():      nil,
+	reflect.TypeFor[starknet.WALPrecommit]():    nil,
+	reflect.TypeFor[starknet.WALTimeout]():      nil,
+
+	// Standalone byte and felt fixtures exercise wire encodings.
+	reflect.TypeFor[[]byte]():                nil,
+	reflect.TypeFor[[][]byte]():              nil,
+	reflect.TypeFor[*felt.Felt]():            nil,
+	reflect.TypeFor[felt.Hash]():             nil,
+	reflect.TypeFor[felt.Address]():          nil,
+	reflect.TypeFor[felt.ClassHash]():        nil,
+	reflect.TypeFor[felt.SierraClassHash]():  nil,
+	reflect.TypeFor[felt.CasmClassHash]():    nil,
+	reflect.TypeFor[felt.TransactionHash]():  nil,
+	reflect.TypeFor[felt.StateRootHash]():    nil,
+	reflect.TypeFor[felt.Slice[felt.Felt]](): nil,
 }
 
 // TestFastcborGoldenBytes reads the stored bytes of the records the node reads with the fastcbor
@@ -56,7 +96,12 @@ var fastcborDecoders = map[reflect.Type]func([]byte, any) error{
 func TestFastcborGoldenBytes(t *testing.T) {
 	var cases []goldenCase
 	for _, c := range goldenCases() {
-		if _, ok := fastcborDecoders[reflect.TypeOf(c.value)]; ok {
+		typ := reflect.TypeOf(c.value)
+		decode, listed := fastcborDecoders[typ]
+		if !listed {
+			t.Fatalf("golden case %q (%v) needs a fastcbor decoder or an explicit skip", c.name, typ)
+		}
+		if decode != nil {
 			cases = append(cases, c)
 		}
 	}

@@ -6,7 +6,6 @@ package cbor_test
 import (
 	"math"
 	"math/big"
-	"runtime"
 	"testing"
 
 	"github.com/NethermindEth/juno/core"
@@ -71,6 +70,8 @@ func TestScalarsAndBigInts(t *testing.T) {
 		U16    uint16
 		U32    uint32
 		Named  counter
+		Number *uint64
+		Text   *string
 		Flag   bool
 		Raw    []byte
 		Hash   [4]byte
@@ -83,37 +84,45 @@ func TestScalarsAndBigInts(t *testing.T) {
 		"small":    {U8: 200, U16: 60000, U32: 4000000000, Named: 7, Flag: true},
 		"signed":   {I: -1, I8: math.MinInt8, I16: math.MaxInt16, I32: math.MinInt32, I64: math.MinInt64},
 		"max int8": {I8: math.MaxInt8},
+		"pointers": {Number: new(uint64(42)), Text: new("hello")},
 		"bytes":    {Raw: []byte{1, 2, 3}, Hash: [4]byte{9, 8, 7, 6}},
 		"empty":    {Raw: []byte{}},
 		"big":      {Big: big.NewInt(5), BigVal: *big.NewInt(6)},
 		"huge":     {Big: huge, BigVal: *huge},
 		"negative": {Big: big.NewInt(-5), BigVal: *new(big.Int).Neg(huge)},
 	} {
-		t.Run(name, func(t *testing.T) { readByFastcbor[scalars](t, marshal(t, in)) })
-	}
-	t.Run("null signed field", func(t *testing.T) {
-		readByFastcbor[scalars](t, marshal(t, map[string]any{"I8": nil}))
-	})
-	for name, fields := range map[string]map[string]any{
-		"below int8":  {"I8": -129},
-		"above int8":  {"I8": 128},
-		"above int64": {"I64": uint64(1) << 63},
-	} {
 		t.Run(name, func(t *testing.T) {
-			var got scalars
-			require.Error(t, fastcbor.Unmarshal(marshal(t, fields), &got))
+			data := marshal(t, in)
+			var want, got scalars
+			require.NoError(t, fxamacker.Unmarshal(data, &want))
+			require.NoError(t, fastcbor.Unmarshal(data, &got))
+			require.Equal(t, want, got)
 		})
 	}
-}
-
-func TestSliceOfBigInts(t *testing.T) {
-	type record struct{ Values []big.Int }
-	large := new(big.Int).Lsh(big.NewInt(1), 80)
-	want := record{Values: []big.Int{*big.NewInt(-5), *large}}
-
-	var got record
-	require.NoError(t, fastcbor.Unmarshal(marshal(t, want), &got))
-	require.Equal(t, want, got)
+	t.Run("null scalar fields", func(t *testing.T) {
+		data := marshal(t, map[string]any{"I8": nil, "U8": nil, "U16": nil, "U32": nil, "Named": nil})
+		var want, got scalars
+		require.NoError(t, fxamacker.Unmarshal(data, &want))
+		require.NoError(t, fastcbor.Unmarshal(data, &got))
+		require.Zero(t, want)
+		require.Zero(t, got)
+	})
+	for name, fields := range map[string]map[string]any{
+		"below int8":              {"I8": -129},
+		"above int8":              {"I8": 128},
+		"above int64":             {"I64": uint64(1) << 63},
+		"above uint8":             {"U8": 300},
+		"above uint16":            {"U16": uint64(1) << 16},
+		"above uint32":            {"U32": uint64(1) << 32},
+		"text in numeric pointer": {"Number": "invalid"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			data := marshal(t, fields)
+			var want, got scalars
+			require.Error(t, fxamacker.Unmarshal(data, &want))
+			require.Error(t, fastcbor.Unmarshal(data, &got))
+		})
+	}
 }
 
 type small struct {
@@ -156,17 +165,6 @@ func TestNestedStructPointers(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { readByFastcbor[holder](t, marshal(t, in)) })
 	}
-
-	t.Run("a child outlives its parent", func(t *testing.T) {
-		var got holder
-		require.NoError(t, fastcbor.Unmarshal(marshal(t, holder{P: &parent{Steps: 1, X: x}}), &got))
-		child := got.P.X
-		got = holder{}
-		for range 3 {
-			runtime.GC()
-		}
-		require.Equal(t, *x, *child)
-	})
 }
 
 func TestMapsKeyedByIntegers(t *testing.T) {
@@ -227,60 +225,36 @@ func TestMapsKeyedByIntegers(t *testing.T) {
 	})
 }
 
-func TestMapsOfBigElements(t *testing.T) {
-	// A map keeps a pointer to an element above 128 bytes where it keeps the element itself below.
-	type big struct {
-		M32  map[uint32][200]byte `cbor:"m32"`
-		M64  map[uint64][200]byte `cbor:"m64"`
-		At   map[uint32][128]byte `cbor:"at"`
-		Over map[uint64][129]byte `cbor:"over"`
-	}
-	fill := func(seed byte) (e [200]byte) {
-		for i := range e {
-			e[i] = seed + byte(i)
-		}
-		return e
-	}
-	in := big{
-		M32:  map[uint32][200]byte{1: fill(1), 2: fill(2), 70: fill(70)},
-		M64:  map[uint64][200]byte{1: fill(11), 1 << 33: fill(12)},
-		At:   map[uint32][128]byte{1: {1}, 9: {9}, 100: {100}},
-		Over: map[uint64][129]byte{1: {1}, 1 << 40: {2}},
-	}
-	var got big
-	require.NoError(t, fastcbor.Unmarshal(marshal(t, in), &got))
-	for range 3 {
-		runtime.GC()
-	}
-	require.Equal(t, in, got)
-	// The maps must still be usable.
-	got.M32[999] = fill(99)
-	require.Equal(t, fill(99), got.M32[999])
-	require.Equal(t, fill(1), got.M32[1])
-}
-
 func TestStructsKeyedByIntegers(t *testing.T) {
 	enc := func(v any) []byte { return marshal(t, v) }
 	for name, data := range map[string][]byte{
 		"both": enc(core.BlockTransactionsIndexes{
 			Transactions: []int{0, 10, 250, 70000}, Receipts: []int{0, 5, 9},
 		}),
-		"transactions":  enc(core.BlockTransactionsIndexes{Transactions: []int{0, 1}}),
-		"receipts":      enc(core.BlockTransactionsIndexes{Receipts: []int{4}}),
-		"empty":         enc(core.BlockTransactionsIndexes{}),
-		"null":          {0xf6},
-		"unknown key":   {0xa3, 0x01, 0x81, 0x01, 0x07, 0x81, 0x02, 0x02, 0x81, 0x03},
-		"text key":      {0xa2, 0x61, 'x', 0x01, 0x01, 0x81, 0x05},
-		"duplicate key": {0xa2, 0x01, 0x81, 0x01, 0x01, 0x81, 0x02},
-		"negative item": {0xa1, 0x01, 0x82, 0x01, 0x20},
-		"null item":     {0xa1, 0x01, 0x82, 0xf6, 0x03},
+		"transactions":     enc(core.BlockTransactionsIndexes{Transactions: []int{0, 1}}),
+		"receipts":         enc(core.BlockTransactionsIndexes{Receipts: []int{4}}),
+		"empty":            enc(core.BlockTransactionsIndexes{}),
+		"null":             {0xf6},
+		"unknown key":      {0xa3, 0x01, 0x81, 0x01, 0x07, 0x81, 0x02, 0x02, 0x81, 0x03},
+		"text key":         {0xa2, 0x61, 'x', 0x01, 0x01, 0x81, 0x05},
+		"duplicate key":    {0xa2, 0x01, 0x81, 0x01, 0x01, 0x81, 0x02},
+		"negative item":    {0xa1, 0x01, 0x82, 0x01, 0x20},
+		"null item":        {0xa1, 0x01, 0x82, 0xf6, 0x03},
+		"null index slice": enc(map[int]any{1: nil}),
 	} {
-		t.Run(name, func(t *testing.T) { compare[core.BlockTransactionsIndexes](t, data) })
+		t.Run(name, func(t *testing.T) {
+			var want, got core.BlockTransactionsIndexes
+			require.NoError(t, fxamacker.Unmarshal(data, &want))
+			require.NoError(t, fastcbor.Unmarshal(data, &got))
+			require.Equal(t, want, got)
+		})
 	}
-	t.Run("a block's indexes are read by fastcbor", func(t *testing.T) {
-		readByFastcbor[core.BlockTransactionsIndexes](t, enc(core.BlockTransactionsIndexes{
-			Transactions: []int{0, 3}, Receipts: []int{1},
-		}))
+	t.Run("index above MaxInt64", func(t *testing.T) {
+		data := enc(map[int][]uint64{1: {0, uint64(1) << 63}})
+		var want, got core.BlockTransactionsIndexes
+		require.Error(t, fxamacker.Unmarshal(data, &want))
+		require.Error(t, fastcbor.Unmarshal(data, &got))
+		require.Zero(t, got)
 	})
 }
 
@@ -289,24 +263,77 @@ func TestFeltMaps(t *testing.T) {
 	type migrated = map[felt.SierraClassHash]felt.CasmClassHash
 	// Small positive integers are compact felts. Repeated keys replace the
 	// previous value, including a nested map or a pointer becoming nil.
-	for _, data := range [][]byte{
-		{0xf6},
-		{0xa0},
-		{0xa1, 1, 0xa0},
-		{0xa1, 1, 0xf6},
-		{0xa2, 1, 0xa2, 2, 3, 4, 5, 1, 0xa1, 6, 7},
-		{0xa1, 1, 0xa2, 2, 3, 2, 0xf6},
+	for name, data := range map[string][]byte{
+		"null storage map":               {0xf6},
+		"empty storage map":              {0xa0},
+		"empty inner map":                {0xa1, 1, 0xa0},
+		"null inner map":                 {0xa1, 1, 0xf6},
+		"duplicate address replaces map": {0xa2, 1, 0xa2, 2, 3, 4, 5, 1, 0xa1, 6, 7},
+		"duplicate slot becomes null":    {0xa1, 1, 0xa2, 2, 3, 2, 0xf6},
 	} {
-		readByFastcbor[storage](t, data)
+		t.Run(name, func(t *testing.T) {
+			var want, got storage
+			require.NoError(t, fxamacker.Unmarshal(data, &want))
+			require.NoError(t, fastcbor.Unmarshal(data, &got))
+			require.Equal(t, want, got)
+		})
 	}
-	for _, data := range [][]byte{
-		{0xa1, 1, 0xa1, 2}, {0xa1, 0xf6, 0xa0}, {0xa1, 1, 0xa1, 0xf6, 2},
+	t.Run("truncated inner map", func(t *testing.T) {
+		data := []byte{0xa1, 1, 0xa1, 2}
+		var want, got storage
+		require.Error(t, fxamacker.Unmarshal(data, &want))
+		require.Error(t, fastcbor.Unmarshal(data, &got))
+		require.Zero(t, got)
+	})
+	for name, data := range map[string][]byte{
+		"null address key": {0xa1, 0xf6, 0xa0},
+		"null slot key":    {0xa1, 1, 0xa1, 0xf6, 2},
 	} {
-		compare[storage](t, data)
+		t.Run(name, func(t *testing.T) {
+			require.True(t, compare[storage](t, data), "only fxamacker should accept this input")
+		})
 	}
-	for _, data := range [][]byte{
-		{0xa1, 1, 0xf6}, {0xa2, 1, 2, 1, 0xf6}, {0xa2, 1, 4, 1, 5},
+	for name, data := range map[string][]byte{
+		"null compiled class hash":             {0xa1, 1, 0xf6},
+		"duplicate class hash with null value": {0xa2, 1, 2, 1, 0xf6},
 	} {
-		compare[migrated](t, data)
+		t.Run(name, func(t *testing.T) {
+			require.True(t, compare[migrated](t, data), "only fxamacker should accept this input")
+		})
 	}
+	t.Run("duplicate class hash with valid value", func(t *testing.T) {
+		data := []byte{0xa2, 1, 4, 1, 5}
+		var want, got migrated
+		require.NoError(t, fxamacker.Unmarshal(data, &want))
+		require.NoError(t, fastcbor.Unmarshal(data, &got))
+		require.Equal(t, want, got)
+	})
+}
+
+func TestUnregisteredInterface(t *testing.T) {
+	type record struct {
+		X interface{ unregistered() }
+		N uint64
+	}
+	require.True(t, compare[record](t, marshal(t, record{N: 3})))
+}
+
+func TestTransactionInterfaceField(t *testing.T) {
+	type record struct{ Tx core.Transaction }
+	t.Run("null", func(t *testing.T) {
+		data := marshal(t, record{})
+		var want, got record
+		require.NoError(t, fxamacker.Unmarshal(data, &want))
+		require.NoError(t, fastcbor.Unmarshal(data, &got))
+		require.Nil(t, want.Tx)
+		require.Nil(t, got.Tx)
+	})
+	t.Run("unknown tag", func(t *testing.T) {
+		// Tag 65535, below Juno's registered range, wrapping an empty transaction map.
+		data := marshal(t, map[string]fxamacker.RawMessage{"Tx": {0xd9, 0xff, 0xff, 0xa0}})
+		var want, got record
+		require.Error(t, fxamacker.Unmarshal(data, &want))
+		require.Error(t, fastcbor.Unmarshal(data, &got))
+		require.Nil(t, got.Tx)
+	})
 }

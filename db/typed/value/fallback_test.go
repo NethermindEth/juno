@@ -28,11 +28,10 @@ func (*warnings) Trace(string, ...zap.Field)  {}
 
 type plainRecord struct{ A uint64 }
 
-// unreadable has a field of an interface type that nothing registered implements, which only
-// fxamacker reads.
+// No registered type implements V, so fastcbor cannot plan a reader for unreadable.
 type unreadable struct {
 	N uint64
-	V any
+	V interface{ unregistered() }
 }
 
 func TestUnmarshalFast(t *testing.T) {
@@ -49,7 +48,7 @@ func TestUnmarshalFast(t *testing.T) {
 	})
 
 	t.Run("a value it cannot read is reported and read by fxamacker", func(t *testing.T) {
-		want := unreadable{N: 3, V: []any{uint64(1), "a"}}
+		want := unreadable{N: 3}
 		var got unreadable
 		require.NoError(t, value.UnmarshalWithFallback(marshal(t, want), &got))
 		require.Equal(t, want, got)
@@ -77,10 +76,10 @@ func TestUnmarshalFirstFast(t *testing.T) {
 	require.Equal(t, []byte{0x07}, rest)
 
 	var other unreadable
-	data := append(marshal(t, unreadable{N: 1, V: "x"}), 0x07)
+	data := append(marshal(t, unreadable{N: 1}), 0x07)
 	rest, err = value.UnmarshalFirstWithFallback(data, &other)
 	require.NoError(t, err)
-	require.Equal(t, unreadable{N: 1, V: "x"}, other)
+	require.Equal(t, unreadable{N: 1}, other)
 	require.Equal(t, int64(1), reports.n.Load())
 	require.Equal(t, []byte{0x07}, rest)
 }
