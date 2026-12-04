@@ -33,19 +33,14 @@ func asFieldReader[T any](read func(*cursor.Cursor, *T) error) fieldReader {
 	return *(*fieldReader)(unsafe.Pointer(&read))
 }
 
-// structPlan is the plan of one struct type. It has the type and its runtime form (typ, alloc), the
-// wire name of each field read and how to read it, by field number (fields, reads), the fields of a
-// struct keyed by integers (intKeys), and whether it is a projection (partial). fused is the plan
-// that reads the struct behind a pointer together with the small structs it points to, or nil.
-// special is whether readPart or readIntKeys reads it, which one check tells.
+// structPlan records a struct's runtime type for allocation, its wire fields and their readers.
+// special selects the readers for projections (partial) and integer-keyed structs (intKeys).
 type structPlan struct {
-	typ     reflect.Type
 	alloc   *runtimeType
 	fields  cursor.Fields
 	reads   []fieldRead
 	partial bool
 	intKeys []intKey
-	fused   *fusedPlan
 	special bool
 }
 
@@ -105,14 +100,6 @@ func (f *fieldRead) readAt(r *cursor.Cursor, base unsafe.Pointer) error {
 func (p *structPlan) readPtr(r *cursor.Cursor, dst unsafe.Pointer) error {
 	if r.Null() {
 		*(*unsafe.Pointer)(dst) = nil
-		return nil
-	}
-	if f := p.fused; f != nil {
-		value := unsafe_New(f.alloc)
-		if err := f.plan.read(r, value); err != nil {
-			return err
-		}
-		*(*unsafe.Pointer)(dst) = value
 		return nil
 	}
 	value := unsafe_New(p.alloc)
@@ -392,8 +379,7 @@ func feltMapReader(t reflect.Type) fieldReader {
 		}
 	case isFeltPtr(value):
 		return func(r *cursor.Cursor, dst unsafe.Pointer) error {
-			var spare []limbs
-			return readFeltMap(r, mapType, dst, &spare, 0)
+			return readFeltMap(r, mapType, dst)
 		}
 	case value.Kind() == reflect.Map && !ownEncoding(value) &&
 		isFelt(value.Key()) && isFeltPtr(value.Elem()):
@@ -445,10 +431,6 @@ func (p *planner) sliceReader(t reflect.Type, path string) fieldReader {
 	if read == nil {
 		return nil
 	}
-	if elem.Kind() == reflect.Pointer && elem.Elem().Kind() == reflect.Struct &&
-		!isSpecial(elem) && !isSpecial(elem.Elem()) && !selfReadStruct(elem) {
-		return readPtrSliceOf(p.structOf(elem.Elem(), path), t, reflect.SliceOf(elem.Elem()))
-	}
 	if elem.Kind() == reflect.Struct && !isSpecial(elem) && !selfReadStruct(elem) {
 		read = nil
 	}
@@ -460,7 +442,7 @@ func (p *planner) structOf(t reflect.Type, path string) *structPlan {
 	if plan, ok := p.structs[t]; ok {
 		return plan
 	}
-	plan := &structPlan{typ: t, alloc: runtimeTypeOf(t)}
+	plan := &structPlan{alloc: runtimeTypeOf(t)}
 	p.structs[t] = plan
 	// A plan that cannot be made stays empty, so that the readers already made of it stay valid, and
 	// the error is in errs.
@@ -498,16 +480,8 @@ func (p *planner) fillStruct(plan *structPlan, t reflect.Type, path string) bool
 		skipped []string
 		ok      = true
 	)
-	groups := p.siblingGroups(all)
-	readIndex := map[int]int{} // the index in reads of each field read as an ordinary field
-	for idx, f := range all {
+	for _, f := range all {
 		fieldPath := path + "." + f.goName
-		if group, shared := groups[idx]; shared {
-			names = append(names, f.name)
-			read := p.siblingReader(group, all, idx, fieldPath)
-			reads = append(reads, fieldRead{offset: f.offset, op: opCall, read: read})
-			continue
-		}
 		if f.typ.Size() == 0 && reflect.PointerTo(f.typ).Implements(selfDecoder) &&
 			reflect.PointerTo(f.typ).Implements(discarder) {
 			skipped = append(skipped, f.name)
@@ -519,7 +493,6 @@ func (p *planner) fillStruct(plan *structPlan, t reflect.Type, path string) bool
 			continue
 		}
 		names = append(names, f.name)
-		readIndex[idx] = len(reads)
 		reads = append(reads, p.fieldRead(&f, read))
 	}
 	if !ok {
@@ -535,9 +508,6 @@ func (p *planner) fillStruct(plan *structPlan, t reflect.Type, path string) bool
 		return false
 	}
 	plan.fields, plan.reads, plan.partial = fields, reads, len(skipped) > 0
-	if !plan.partial {
-		p.fuseChildren(plan, t, all, groups, readIndex, path)
-	}
 	return true
 }
 
@@ -738,47 +708,6 @@ func readSliceOf(read fieldReader, plan *structPlan, t reflect.Type) fieldReader
 		}
 		r.Leave()
 		*(*sliceHeader)(dst) = sliceHeader{data: out, len: count, cap: count}
-		return nil
-	}
-}
-
-// readPtrSliceOf returns the reader of the slice type t of pointers to the structs plan reads. The
-// elements share one array, if the bytes left could hold them, so an array of nulls or empty maps
-// gets no more memory than one allocation per element would, give or take a small factor.
-func readPtrSliceOf(plan *structPlan, t, values reflect.Type) fieldReader {
-	size, pointer, elem := values.Elem().Size(), runtimeTypeOf(t.Elem()), runtimeTypeOf(values.Elem())
-	return func(r *cursor.Cursor, dst unsafe.Pointer) error {
-		if r.Null() {
-			*(*sliceHeader)(dst) = sliceHeader{}
-			return nil
-		}
-		count, err := r.ArrayLen()
-		if err != nil {
-			return err
-		}
-		out := unsafe.Slice((*unsafe.Pointer)(newArray(pointer, count)), count)
-		shared := min(count, r.Len()/minPtrSliceElement)
-		array := newArray(elem, shared)
-		used := 0
-		for i := range out {
-			if r.Null() {
-				continue
-			}
-			var value unsafe.Pointer
-			if used < shared {
-				value = unsafe.Add(array, uintptr(used)*size)
-				used++
-			} else {
-				value = unsafe_New(elem)
-			}
-			if err := plan.read(r, value); err != nil {
-				return err
-			}
-			out[i] = value
-		}
-		r.Leave()
-		data := unsafe.Pointer(unsafe.SliceData(out))
-		*(*sliceHeader)(dst) = sliceHeader{data: data, len: count, cap: count}
 		return nil
 	}
 }

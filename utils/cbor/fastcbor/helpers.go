@@ -2,7 +2,6 @@ package fastcbor
 
 import (
 	"math"
-	"slices"
 	"unsafe"
 
 	"github.com/NethermindEth/juno/utils/cbor/internal/cursor"
@@ -146,9 +145,6 @@ func readRaw(r *cursor.Cursor, dst *[]byte) error {
 	return nil
 }
 
-// minPtrSliceElement is fewer bytes than any struct readPtrSliceOf reads takes.
-const minPtrSliceElement = 32
-
 // readFeltPtrSlice reads an array of felt pointers, or null as nil. An element may be null.
 func readFeltPtrSlice(r *cursor.Cursor, dst *[]*limbs) error {
 	if r.Null() {
@@ -160,28 +156,18 @@ func readFeltPtrSlice(r *cursor.Cursor, dst *[]*limbs) error {
 		return err
 	}
 	out := make([]*limbs, count)
-	// The felts share one array the count sizes, rather than one allocation each.
-	values := make([]limbs, count)
 	for i := range out {
-		if r.Null() {
-			continue
-		}
-		if err := r.Limbs(&values[i]); err != nil {
+		if err := readFelt(r, &out[i]); err != nil {
 			return err
 		}
-		out[i] = &values[i]
 	}
 	r.Leave()
 	*dst = out
 	return nil
 }
 
-// readFeltMap reads a map from felt to felt, or null as nil, into the map of type mapType at dst,
-// with nothing allocated but the map and the values it takes from spare, which it refills when it
-// runs out.
-func readFeltMap(
-	r *cursor.Cursor, mapType *runtimeType, dst unsafe.Pointer, spare *[]limbs, extra int,
-) error {
+// readFeltMap reads a map from felts to felt pointers, or null as nil.
+func readFeltMap(r *cursor.Cursor, mapType *runtimeType, dst unsafe.Pointer) error {
 	if r.Null() {
 		*(*unsafe.Pointer)(dst) = nil
 		return nil
@@ -192,35 +178,18 @@ func readFeltMap(
 	}
 	out := makemap(mapType, count)
 	key := (*limbs)(r.Scratch())
-	for left := count; left > 0; left-- {
+	for range count {
 		if err := r.Limbs(key); err != nil {
 			return err
 		}
-		slot := (*unsafe.Pointer)(mapassign(mapType, out, unsafe.Pointer(key)))
-		if r.Null() {
-			*slot = nil
-			continue
-		}
-		value := nextFelt(spare, left+extra)
-		if err := r.Limbs(value); err != nil {
+		slot := mapassign(mapType, out, unsafe.Pointer(key))
+		if err := readFelt(r, (**limbs)(slot)); err != nil {
 			return err
 		}
-		*slot = unsafe.Pointer(value)
 	}
 	r.Leave()
 	*(*unsafe.Pointer)(dst) = out
 	return nil
-}
-
-// nextFelt returns a zero felt from the front of spare, which it refills when it is empty.
-func nextFelt(spare *[]limbs, want int) *limbs {
-	if len(*spare) == 0 {
-		grown := slices.Grow([]limbs(nil), want)
-		*spare = grown[:cap(grown)]
-	}
-	value := &(*spare)[0]
-	*spare = (*spare)[1:]
-	return value
 }
 
 // readStorageDiffs reads a map from contract address to its map of storage updates.
@@ -234,9 +203,6 @@ func readStorageDiffs(r *cursor.Cursor, mapType, innerType *runtimeType, dst uns
 		return err
 	}
 	out := makemap(mapType, count)
-	// The inner maps take their values from shared arrays, each sized for at least one
-	// value per map still to come.
-	var spare []limbs
 	key := (*limbs)(r.Scratch())
 	for ; count > 0; count-- {
 		if err := r.Limbs(key); err != nil {
@@ -244,7 +210,7 @@ func readStorageDiffs(r *cursor.Cursor, mapType, innerType *runtimeType, dst uns
 		}
 		// The inner map is read straight into the outer one, which does not grow meanwhile.
 		slot := mapassign(mapType, out, unsafe.Pointer(key))
-		if err := readFeltMap(r, innerType, slot, &spare, count-1); err != nil {
+		if err := readFeltMap(r, innerType, slot); err != nil {
 			return err
 		}
 	}

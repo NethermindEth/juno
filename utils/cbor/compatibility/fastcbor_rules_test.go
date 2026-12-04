@@ -104,7 +104,7 @@ type (
 	}
 )
 
-func TestSmallStructsAllocatedWithTheirParent(t *testing.T) {
+func TestNestedStructPointers(t *testing.T) {
 	type holder struct {
 		P    *parent   `cbor:"p"`
 		List []*parent `cbor:"list,omitempty"`
