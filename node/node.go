@@ -26,6 +26,7 @@ import (
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/db/pebblev2"
 	"github.com/NethermindEth/juno/db/remote"
+	"github.com/NethermindEth/juno/db/typed/value"
 	"github.com/NethermindEth/juno/feed"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mempool"
@@ -124,6 +125,7 @@ type Config struct {
 	DBCompactionConcurrency string `mapstructure:"db-compaction-concurrency"`
 	DBMemtableSize          uint   `mapstructure:"db-memtable-size"`
 	DBMemtableCount         uint   `mapstructure:"db-memtable-count"`
+	DBFastDecoder           bool   `mapstructure:"db-fast-decoder"`
 	DBCompression           string `mapstructure:"db-compression"`
 
 	GatewayAPIKey   string `mapstructure:"gw-api-key"`
@@ -203,6 +205,7 @@ func New(cfg *Config, version string, logLevel *log.Level) (*Node, error) {
 	if err != nil {
 		return nil, err
 	}
+	value.ConfigureFastReads(cfg.DBFastDecoder, logger)
 
 	if cfg.DisableSync {
 		if cfg.Sequencer {
