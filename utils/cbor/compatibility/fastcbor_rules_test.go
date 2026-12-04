@@ -4,6 +4,7 @@
 package cbor_test
 
 import (
+	"math"
 	"math/big"
 	"runtime"
 	"testing"
@@ -59,7 +60,13 @@ func TestTypesThatEncodeThemselves(t *testing.T) {
 type counter uint
 
 func TestScalarsAndBigInts(t *testing.T) {
+	type offset int32
 	type scalars struct {
+		I      int
+		I8     int8
+		I16    int16
+		I32    offset
+		I64    int64
 		U8     uint8
 		U16    uint16
 		U32    uint32
@@ -74,6 +81,8 @@ func TestScalarsAndBigInts(t *testing.T) {
 	for name, in := range map[string]scalars{
 		"zero":     {},
 		"small":    {U8: 200, U16: 60000, U32: 4000000000, Named: 7, Flag: true},
+		"signed":   {I: -1, I8: math.MinInt8, I16: math.MaxInt16, I32: math.MinInt32, I64: math.MinInt64},
+		"max int8": {I8: math.MaxInt8},
 		"bytes":    {Raw: []byte{1, 2, 3}, Hash: [4]byte{9, 8, 7, 6}},
 		"empty":    {Raw: []byte{}},
 		"big":      {Big: big.NewInt(5), BigVal: *big.NewInt(6)},
@@ -82,6 +91,29 @@ func TestScalarsAndBigInts(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) { readByFastcbor[scalars](t, marshal(t, in)) })
 	}
+	t.Run("null signed field", func(t *testing.T) {
+		readByFastcbor[scalars](t, marshal(t, map[string]any{"I8": nil}))
+	})
+	for name, fields := range map[string]map[string]any{
+		"below int8":  {"I8": -129},
+		"above int8":  {"I8": 128},
+		"above int64": {"I64": uint64(1) << 63},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var got scalars
+			require.Error(t, fastcbor.Unmarshal(marshal(t, fields), &got))
+		})
+	}
+}
+
+func TestSliceOfBigInts(t *testing.T) {
+	type record struct{ Values []big.Int }
+	large := new(big.Int).Lsh(big.NewInt(1), 80)
+	want := record{Values: []big.Int{*big.NewInt(-5), *large}}
+
+	var got record
+	require.NoError(t, fastcbor.Unmarshal(marshal(t, want), &got))
+	require.Equal(t, want, got)
 }
 
 type small struct {

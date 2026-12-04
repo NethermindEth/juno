@@ -204,6 +204,7 @@ func (s *plans) planner(t reflect.Type) (fieldReader, *planner, error) {
 	return read, p, nil
 }
 
+// fail records a planning error in p.errs and returns nil.
 func (p *planner) fail(format string, args ...any) fieldReader {
 	p.errs = append(p.errs, fmt.Errorf(format, args...))
 	return nil
@@ -284,13 +285,10 @@ func selfReadStruct(t reflect.Type) bool {
 	return t.Kind() == reflect.Struct && ownEncoding(t)
 }
 
-// reader returns the reader of the type t found at path, or records why there is none.
+// reader returns a reader for t at path, or nil with the reason recorded in p.errs.
 //
 //nolint:gocyclo // a list of independent rules, one branch each
 func (p *planner) reader(t reflect.Type, path string) fieldReader {
-	if read, ok := special[t]; ok {
-		return read
-	}
 	if read := feltReader(t); read != nil {
 		return read
 	}
@@ -299,6 +297,8 @@ func (p *planner) reader(t reflect.Type, path string) fieldReader {
 	}
 
 	switch {
+	case t == reflect.TypeFor[[]int]():
+		return asFieldReader(readInts)
 	case t == reflect.TypeFor[*big.Int]():
 		return asFieldReader(readBigIntPtr)
 	case t.Kind() == reflect.Interface:
@@ -325,13 +325,23 @@ func (p *planner) reader(t reflect.Type, path string) fieldReader {
 	return p.fail("%s: no rule reads a %v", path, t)
 }
 
-// scalarReader returns the reader of a bool, string, unsigned integer or byte array.
+// scalarReader returns the reader of a bool, string, integer or byte array.
 func scalarReader(t reflect.Type) fieldReader {
 	switch t.Kind() {
 	case reflect.Bool:
 		return asFieldReader(readBool)
 	case reflect.String:
 		return asFieldReader(readString)
+	case reflect.Int:
+		return asFieldReader(readSigned[int])
+	case reflect.Int8:
+		return asFieldReader(readSigned[int8])
+	case reflect.Int16:
+		return asFieldReader(readSigned[int16])
+	case reflect.Int32:
+		return asFieldReader(readSigned[int32])
+	case reflect.Int64:
+		return asFieldReader(readSigned[int64])
 	case reflect.Uint64:
 		return asFieldReader(readUint64)
 	case reflect.Uint:
@@ -403,7 +413,7 @@ func (p *planner) pointerReader(t reflect.Type, path string) fieldReader {
 	if read == nil {
 		return nil
 	}
-	if elem.Kind() == reflect.Struct && !isSpecial(elem) {
+	if elem.Kind() == reflect.Struct {
 		return p.structOf(elem, path).readPtr
 	}
 	alloc := runtimeTypeOf(elem)
@@ -430,9 +440,6 @@ func (p *planner) sliceReader(t reflect.Type, path string) fieldReader {
 	read := p.reader(elem, path)
 	if read == nil {
 		return nil
-	}
-	if elem.Kind() == reflect.Struct && !isSpecial(elem) && !selfReadStruct(elem) {
-		read = nil
 	}
 	return readSliceOf(read, p.structs[elem], t)
 }
@@ -516,11 +523,11 @@ func (p *planner) fieldRead(f *wireField, read fieldReader) fieldRead {
 	out := fieldRead{offset: f.offset, op: opCall, read: read}
 	t := f.typ
 	switch {
-	case isSpecial(t) || selfReadStruct(t):
+	case selfReadStruct(t):
 	case opaque(t) || t.Kind() == reflect.Pointer && opaque(t.Elem()):
 	case t.Kind() == reflect.Struct:
 		out.op, out.plan = opStruct, p.structs[t]
-	case t.Kind() == reflect.Pointer && t.Elem().Kind() == reflect.Struct && !isSpecial(t.Elem()):
+	case t.Kind() == reflect.Pointer && t.Elem().Kind() == reflect.Struct:
 		out.op, out.plan = opPtr, p.structs[t.Elem()]
 	default:
 		out.op = scalarOp(t)
@@ -681,8 +688,7 @@ func newArray(elem *runtimeType, n int) unsafe.Pointer {
 	return unsafe_NewArray(elem, n)
 }
 
-// readSliceOf returns the reader of the slice type t, whose elements read reads or, if it is nil,
-// plan does.
+// readSliceOf decodes each element with its struct plan when available, or its element reader.
 func readSliceOf(read fieldReader, plan *structPlan, t reflect.Type) fieldReader {
 	size, elem := t.Elem().Size(), runtimeTypeOf(t.Elem())
 	return func(r *cursor.Cursor, dst unsafe.Pointer) error {
@@ -697,10 +703,10 @@ func readSliceOf(read fieldReader, plan *structPlan, t reflect.Type) fieldReader
 		out := newArray(elem, count)
 		for i := range count {
 			value := unsafe.Add(out, uintptr(i)*size)
-			if read != nil {
-				err = read(r, value)
-			} else {
+			if plan != nil {
 				err = plan.read(r, value)
+			} else {
+				err = read(r, value)
 			}
 			if err != nil {
 				return err

@@ -34,6 +34,22 @@ func readFeltSlice(r *cursor.Cursor, dst *[]limbs) error {
 	return nil
 }
 
+func readSigned[T ~int | ~int8 | ~int16 | ~int32 | ~int64](r *cursor.Cursor, dst *T) error {
+	if r.Null() {
+		return nil
+	}
+	value, err := r.Int64()
+	if err != nil {
+		return err
+	}
+	n := T(value)
+	if int64(n) != value {
+		return cursor.ErrType
+	}
+	*dst = n
+	return nil
+}
+
 func readUint64(r *cursor.Cursor, dst *uint64) error {
 	if r.Null() {
 		return nil // null leaves a plain field as it was

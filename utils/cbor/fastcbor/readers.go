@@ -14,17 +14,6 @@ import (
 // value of the type it was planned for, and returns the bytes after the item.
 type rootReader = func(data []byte, dst unsafe.Pointer) (rest []byte, err error)
 
-// special are the types that a reader written for them reads, before any rule applies.
-var special = map[reflect.Type]fieldReader{
-	reflect.TypeFor[[]int](): asFieldReader(readInts),
-}
-
-// isSpecial reports whether a reader written for t reads it.
-func isSpecial(t reflect.Type) bool {
-	_, ok := special[t]
-	return ok
-}
-
 var (
 	shared = &plans{structs: map[reflect.Type]*structPlan{}}
 	// readers has the rootReader of each type asked for, or nil if there is none.

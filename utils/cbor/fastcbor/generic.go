@@ -204,7 +204,7 @@ func (p *planner) mapReader(t reflect.Type, path string) fieldReader {
 	keyRuntime, valueRuntime := runtimeTypeOf(keyType), runtimeTypeOf(valueType)
 	// The runtime's integer-key calls are those the compiler uses for elements kept in the slots of
 	// the map, which they are up to mapMaxElemBytes.
-	plain := !ownEncoding(keyType) && !isSpecial(keyType) && valueType.Size() <= mapMaxElemBytes
+	plain := !ownEncoding(keyType) && valueType.Size() <= mapMaxElemBytes
 	if plain {
 		switch {
 		case keyType.Kind() == reflect.Uint32:
