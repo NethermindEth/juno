@@ -158,7 +158,7 @@ func (b *TransactionBuilder[C, P]) GetTestDeclareTransaction(
 	senderAddress, senderAddressBytes := getRandomFelt[felt.Address](t)
 	transactionSignature, transactionSignatureBytes := getRandomFeltSlice(t)
 	nonce, nonceBytes := getRandomFelt[felt.Felt](t)
-	version := felt.NewFromUint64[core.TransactionVersion](3)
+	version := felt.NewFromUint64[felt.TransactionVersion](3)
 	resourceBounds, p2pResourceBounds := getRandomResourceBounds(t)
 	tip := rand.Uint64()
 	paymasterData, paymasterDataBytes := getRandomFeltSlice(t)
@@ -213,7 +213,7 @@ func (b *TransactionBuilder[C, P]) GetTestDeployAccountTransaction(
 	contractAddressSalt, contractAddressSaltBytes := getRandomFelt[felt.Felt](t)
 	classHash, classHashBytes := getRandomFelt[felt.ClassHash](t)
 	constructorCallData, constructorCallDataBytes := getRandomFeltSlice(t)
-	version := felt.NewFromUint64[core.TransactionVersion](3)
+	version := felt.NewFromUint64[felt.TransactionVersion](3)
 	contractAddress := core.ContractAddress(
 		new(felt.Zero[felt.Address]()),
 		&classHash,
@@ -272,7 +272,7 @@ func (b *TransactionBuilder[C, P]) GetTestInvokeTransaction(
 	t.Helper()
 	constructorCallData, constructorCallDataBytes := getRandomFeltSlice(t)
 	transactionSignature, transactionSignatureBytes := getRandomFeltSlice(t)
-	version := felt.NewFromUint64[core.TransactionVersion](3)
+	version := felt.NewFromUint64[felt.TransactionVersion](3)
 	nonce, nonceBytes := getRandomFelt[felt.Felt](t)
 	senderAddress, senderAddressBytes := getRandomFelt[felt.Address](t)
 	resourceBounds, p2pResourceBounds := getRandomResourceBounds(t)
@@ -326,7 +326,7 @@ func (b *TransactionBuilder[C, P]) GetTestL1HandlerTransaction(
 	entryPointSelector, entryPointSelectorBytes := getRandomFelt[felt.Felt](t)
 	nonce, nonceBytes := getRandomFelt[felt.Felt](t)
 	callData, callDataBytes := getRandomFeltSlice(t)
-	version := felt.NewFromUint64[core.TransactionVersion](0)
+	version := felt.NewFromUint64[felt.TransactionVersion](0)
 
 	consensusL1HandlerTransaction := core.L1HandlerTransaction{
 		TransactionHash:    nil,

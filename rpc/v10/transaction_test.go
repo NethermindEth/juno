@@ -71,7 +71,7 @@ func TestTransactionByHashNotFoundInPreConfirmedBlock(t *testing.T) {
 	otherTxHash := felt.NewFromUint64[felt.TransactionHash](0x789abc)
 	preConfirmedTx := &core.InvokeTransaction{
 		TransactionHash: otherTxHash,
-		Version:         felt.NewFromUint64[core.TransactionVersion](1),
+		Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 	}
 
 	preConfirmed := pending.PreConfirmed{
@@ -668,7 +668,7 @@ func TestTransactionByHash_MultiplePreConfirmed(t *testing.T) {
 			Transactions: []starknet.Transaction{{
 				Hash:      hash,
 				Type:      starknet.TxnInvoke,
-				Version:   new(felt.One[felt.Felt]()),
+				Version:   new(felt.One[felt.TransactionVersion]()),
 				CallData:  &emptySlice,
 				Signature: &emptySlice,
 			}},
@@ -991,7 +991,7 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 func TestAdaptReceiptNilEventsMarshalsAsEmptyArray(t *testing.T) {
 	txn := &core.InvokeTransaction{
 		TransactionHash: new(felt.Zero[felt.TransactionHash]()),
-		Version:         felt.NewFromUint64[core.TransactionVersion](1),
+		Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 	}
 	receipt := &core.TransactionReceipt{
 		Fee:             new(felt.Zero[felt.Felt]()),
@@ -1959,7 +1959,7 @@ func TestAdaptBroadcastedTransactionValidation(t *testing.T) {
 		broadcastedTxn := &rpc.BroadcastedTransaction{
 			Transaction: rpc.Transaction{
 				Type:    rpc.TxnDeclare,
-				Version: felt.NewFromUint64[felt.Felt](3),
+				Version: felt.NewFromUint64[felt.TransactionVersion](3),
 				Signature: &felt.Slice[felt.Felt]{
 					felt.FromUint64[felt.Felt](0x1),
 				},
@@ -1981,7 +1981,7 @@ func TestAdaptBroadcastedTransactionValidation(t *testing.T) {
 		broadcastedTxn := &rpc.BroadcastedTransaction{
 			Transaction: rpc.Transaction{
 				Type:    rpc.TxnDeclare,
-				Version: felt.NewFromUint64[felt.Felt](3),
+				Version: felt.NewFromUint64[felt.TransactionVersion](3),
 				Signature: &felt.Slice[felt.Felt]{
 					felt.FromUint64[felt.Felt](0x1),
 				},
@@ -2060,7 +2060,7 @@ func TestAdaptBroadcastedTransactionValidation(t *testing.T) {
 func createBaseInvokeTransactionV3() core.InvokeTransaction {
 	return core.InvokeTransaction{
 		TransactionHash: felt.NewFromUint64[felt.TransactionHash](12345),
-		Version:         felt.NewFromUint64[core.TransactionVersion](3),
+		Version:         felt.NewFromUint64[felt.TransactionVersion](3),
 		TransactionSignature: []felt.Felt{
 			felt.FromUint64[felt.Felt](0x1),
 			felt.FromUint64[felt.Felt](0x1),

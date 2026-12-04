@@ -367,7 +367,7 @@ func TestTraceTransaction(t *testing.T) {
 		tx := &core.DeclareTransaction{
 			TransactionHash: hash,
 			ClassHash:       felt.NewUnsafeFromString[felt.ClassHash]("0x000000000"),
-			Version:         felt.NewFromUint64[core.TransactionVersion](1),
+			Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 		}
 
 		header := &core.Header{
@@ -438,7 +438,7 @@ func TestTraceTransaction(t *testing.T) {
 		)
 		tx := &core.InvokeTransaction{
 			TransactionHash: hash,
-			Version:         felt.NewFromUint64[core.TransactionVersion](1),
+			Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 		}
 
 		header := &core.Header{
@@ -510,7 +510,7 @@ func TestTraceTransaction(t *testing.T) {
 		hash := felt.NewUnsafeFromString[felt.TransactionHash]("0xdeadbeef")
 		tx := &core.InvokeTransaction{
 			TransactionHash: hash,
-			Version:         felt.NewFromUint64[core.TransactionVersion](1),
+			Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 		}
 
 		baseHeader := &core.Header{

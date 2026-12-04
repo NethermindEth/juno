@@ -44,11 +44,11 @@ func traceAdaptationRequest(t *testing.T, version int, feeder bool, calls int) f
 	txs := []core.Transaction{
 		&core.InvokeTransaction{
 			TransactionHash: new(felt.One[felt.TransactionHash]()),
-			Version:         new(core.TransactionVersion),
+			Version:         new(felt.TransactionVersion),
 		},
 		&core.InvokeTransaction{
 			TransactionHash: felt.NewFromUint64[felt.TransactionHash](2),
-			Version:         new(core.TransactionVersion),
+			Version:         new(felt.TransactionVersion),
 		},
 	}
 	hash := txs[1].Hash()

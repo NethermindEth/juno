@@ -844,7 +844,7 @@ func applyBlockWithStorageWrites(
 		txs[i] = starknet.Transaction{
 			Hash:      hash,
 			Type:      starknet.TxnInvoke,
-			Version:   new(felt.One[felt.Felt]()),
+			Version:   new(felt.One[felt.TransactionVersion]()),
 			CallData:  &emptySlice,
 			Signature: &emptySlice,
 		}

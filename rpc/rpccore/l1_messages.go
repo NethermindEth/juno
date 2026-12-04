@@ -69,7 +69,7 @@ func (m *MessageToL2) l1HandlerTransaction() *core.L1HandlerTransaction {
 		EntryPointSelector: &selector,
 		Nonce:              &nonce,
 		CallData:           callData,
-		Version:            new(felt.Zero[core.TransactionVersion]()),
+		Version:            new(felt.TransactionVersion),
 	}
 }
 
