@@ -329,6 +329,8 @@ func (p *planner) reader(t reflect.Type, path string) fieldReader {
 }
 
 // scalarReader returns the reader of a bool, string, integer or byte array.
+//
+//nolint:gocyclo // Each supported kind selects its own reader.
 func scalarReader(t reflect.Type) fieldReader {
 	switch t.Kind() {
 	case reflect.Bool:
