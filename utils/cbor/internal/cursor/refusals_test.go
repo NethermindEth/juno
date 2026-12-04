@@ -71,13 +71,13 @@ var readers = []reader{
 	{
 		"Limbs",
 		func(c *cursor.Cursor) error { var f [cursor.Limbs]uint64; return c.Limbs(&f) },
-		integer,
+		text,
 		shortFelt,
 	},
 	{
 		"Felt",
 		func(c *cursor.Cursor) error { var f [cursor.Limbs]uint64; return cursor.Felt(c, &f) },
-		integer,
+		text,
 		shortFelt,
 	},
 	{
