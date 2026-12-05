@@ -769,6 +769,33 @@ func TestServerWithDisabledBatchRequests(t *testing.T) {
 	assert.JSONEq(t, invalidResponse, string(resp))
 }
 
+func TestInvalidRequestErrorCodeSingleAndBatch(t *testing.T) {
+	const request = `{"jsonrpc":"2.0","method":1,"params":"bar"}`
+	server := jsonrpc.NewServer(pool.New().WithMaxGoroutines(1), log.NewNopZapLogger())
+
+	type errorResponse struct {
+		Error *jsonrpc.Error  `json:"error"`
+		ID    json.RawMessage `json:"id"`
+	}
+
+	singleBody, _, err := server.HandleReader(t.Context(), strings.NewReader(request))
+	require.NoError(t, err)
+	var single errorResponse
+	require.NoError(t, json.Unmarshal(singleBody, &single))
+	require.NotNil(t, single.Error)
+	assert.Equal(t, jsonrpc.InvalidRequest, single.Error.Code, "single request")
+	assert.Equal(t, "null", string(single.ID), "single request")
+
+	batchBody, _, err := server.HandleReader(t.Context(), strings.NewReader("["+request+"]"))
+	require.NoError(t, err)
+	var batch []errorResponse
+	require.NoError(t, json.Unmarshal(batchBody, &batch))
+	require.Len(t, batch, 1)
+	require.NotNil(t, batch[0].Error)
+	assert.Equal(t, jsonrpc.InvalidRequest, batch[0].Error.Code, "batch element")
+	assert.Equal(t, "null", string(batch[0].ID), "batch element")
+}
+
 var benchHandleR http.Header
 
 func BenchmarkHandle(b *testing.B) {
@@ -852,6 +879,19 @@ func BenchmarkHandleLargeRequest(b *testing.B) {
 				require.NoError(b, err)
 			}
 		})
+	}
+}
+
+// BenchmarkHandleLargeInvalidRequest measures the cost of handling an early
+// request type mismatch followed by a large, syntactically valid value.
+func BenchmarkHandleLargeInvalidRequest(b *testing.B) {
+	server := jsonrpc.NewServer(pool.New().WithMaxGoroutines(1), log.NewNopZapLogger())
+	request := `{"jsonrpc":"2.0","method":1,"params":["` + strings.Repeat("a", 1<<20) + `"],"id":1}`
+	b.ReportAllocs()
+
+	for b.Loop() {
+		_, _, err := server.HandleReader(b.Context(), strings.NewReader(request))
+		require.NoError(b, err)
 	}
 }
 
