@@ -419,6 +419,32 @@ func (s *Server) HandleReadWriter(
 	return nil
 }
 
+// requestDecoder decodes a single request. JSON that does not fit a Request is
+// an Invalid Request, not a Parse error, so on a type mismatch it records the
+// error and reads the rest of the value, and only invalid JSON fails the decode.
+type requestDecoder struct {
+	req    Request
+	window *windowBuffer
+	// invalidRequest is the error data of a value that does not fit a Request
+	invalidRequest string
+}
+
+func (d *requestDecoder) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	depth := dec.StackDepth()
+	err := json.UnmarshalDecode(dec, &d.req)
+	if err == nil || !errors.As(err, new(*json.SemanticError)) {
+		return err
+	}
+	// Build the data now, as reading the rest can push the mismatch out of the window
+	d.invalidRequest = prettyParseError(d.window, err)
+	for dec.StackDepth() > depth {
+		if _, err := dec.ReadToken(); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // HandleReader processes a request to the server
 // It returns the response in a byte array, only returns an
 // error if it can not create the response byte array
@@ -431,9 +457,12 @@ func (s *Server) HandleReader(ctx context.Context, reader io.Reader) ([]byte, ht
 	var header http.Header
 
 	if !requestIsBatch {
-		req := new(Request)
-		if jsonErr := json.UnmarshalRead(bufferedReader, req, decodeOptions); jsonErr != nil {
+		decoder := requestDecoder{window: &errorRecoverBuffer}
+		req := &decoder.req
+		if jsonErr := json.UnmarshalRead(bufferedReader, &decoder, decodeOptions); jsonErr != nil {
 			resp = new(errResponse(InvalidJSON, prettyParseError(&errorRecoverBuffer, jsonErr)))
+		} else if decoder.invalidRequest != "" {
+			resp = new(errResponse(InvalidRequest, decoder.invalidRequest))
 		} else if resObject, httpHeader, handleErr := s.handleRequest(ctx, req); handleErr != nil {
 			resp = new(errResponse(InvalidRequest, handleErr.Error()))
 			if !errors.Is(handleErr, ErrInvalidID) {
