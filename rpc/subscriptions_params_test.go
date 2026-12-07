@@ -18,15 +18,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestSubscribeNewTransactionReceiptsParamsOrder checks that the params of
-// starknet_subscribeNewTransactionReceipts are declared in the spec order (finality_status,
-// then sender_address), so that named params reach the right handler arguments.
+// TestSubscribeNewTransactionReceiptsParamsOrder checks that
+// starknet_subscribeNewTransactionReceipts takes its positional params in the spec order
+// (finality_status, then sender_address). Named params carry no order, so only positional
+// params can catch a mismatch with the spec.
 func TestSubscribeNewTransactionReceiptsParamsOrder(t *testing.T) {
 	t.Parallel()
 
 	const request = `{"jsonrpc":"2.0","id":1,` +
 		`"method":"starknet_subscribeNewTransactionReceipts",` +
-		`"params":{"finality_status":["ACCEPTED_ON_L2"],"sender_address":["0x1"]}}`
+		`"params":[["ACCEPTED_ON_L2"],["0x1"]]}`
 
 	logger := log.NewNopZapLogger()
 	handler := rpc.New(nil, nil, nil, "test", logger, &networks.Mainnet)
