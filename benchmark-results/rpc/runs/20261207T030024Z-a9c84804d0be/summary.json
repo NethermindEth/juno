@@ -1,0 +1,620 @@
+{
+  "schemaVersion": 1,
+  "run": {
+    "id": "20261207T030024Z-a9c84804d0be",
+    "status": "passed",
+    "startedAt": "2026-12-07T03:00:24Z",
+    "finishedAt": "2026-12-07T03:33:02Z",
+    "runnerExitCode": 0
+  },
+  "benchmark": {
+    "imageDigest": "sha256:a6d58d7eec9459ecc6300e6b5489dcedf8791ba680cf58565da557ff3d915271"
+  },
+  "juno": {
+    "version": "v0.16.7-rc.0-211-gb124627e9",
+    "imageDigest": "sha256:a9c84804d0be0df6ec4c4b3572a57ca8e5496bea2f5724d5724e8d52b14f426c",
+    "chainId": "0x534e5f4d41494e",
+    "blockNumber": 12945535,
+    "rpcVersion": "0.10.3"
+  },
+  "snapshot": {
+    "id": "juno_mainnet_v0.16.5_12945535.tar.zst",
+    "sha256": "845c9960da60678a821a32a6c44e7b68fc6a3869743d751a0e5ff7ccf83384bd"
+  },
+  "load": {
+    "vus": 50,
+    "duration": "30s"
+  },
+  "runtime": {
+    "juno": {
+      "resources": {
+        "requests": {
+          "cpu": "2",
+          "memory": "8Gi"
+        },
+        "limits": {
+          "cpu": "2",
+          "memory": "8Gi"
+        }
+      },
+      "args": [
+        "--db-path=/var/lib/juno",
+        "--network=mainnet",
+        "--disable-sync",
+        "--disable-l1-verification",
+        "--max-vm-queue=50",
+        "--http=true",
+        "--http-host=0.0.0.0",
+        "--http-port=6060",
+        "--log-level=debug"
+      ]
+    },
+    "benchmarkRunner": {
+      "resources": {
+        "requests": {
+          "cpu": "500m",
+          "memory": "2Gi"
+        },
+        "limits": {
+          "cpu": "500m",
+          "memory": "2Gi"
+        }
+      },
+      "args": []
+    }
+  },
+  "cases": [
+    {
+      "id": "blockHashAndNumber",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 185898,
+        "rate": 6182.023731829303,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 185898,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 7.837644162804419,
+        "med": 1.7289195,
+        "p90": 6.432320600000022,
+        "p95": 75.8219135,
+        "p99": 83.0507861,
+        "max": 92.958789
+      }
+    },
+    {
+      "id": "blockNumber",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 191762,
+        "rate": 6391.905474102976,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 191762,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 7.546576099680919,
+        "med": 1.6837505,
+        "p90": 6.0388129,
+        "p95": 75.09073389999999,
+        "p99": 82.32455144999994,
+        "max": 91.435819
+      }
+    },
+    {
+      "id": "chainId",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 190213,
+        "rate": 6327.001974729354,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 190213,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 7.665706460488896,
+        "med": 1.682859,
+        "p90": 6.721757800000002,
+        "p95": 75.07013319999999,
+        "p99": 82.96784564000001,
+        "max": 96.566228
+      }
+    },
+    {
+      "id": "syncing",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 195557,
+        "rate": 6518.243521484967,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 195557,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 7.368985277295147,
+        "med": 1.656119,
+        "p90": 5.885430999999998,
+        "p95": 74.63832799999999,
+        "p99": 81.99591152,
+        "max": 92.930986
+      }
+    },
+    {
+      "id": "getBlockTransactionCount",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 126666,
+        "rate": 4212.989175049204,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 126666,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 11.65934199264987,
+        "med": 5.31025,
+        "p90": 56.987626500000005,
+        "p95": 64.829332,
+        "p99": 77.27071565,
+        "max": 88.350896
+      }
+    },
+    {
+      "id": "getBlockWithReceipts",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 11643,
+        "rate": 385.83581950521983,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 11643,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 119.09349945752845,
+        "med": 103.288808,
+        "p90": 194.8529754,
+        "p95": 202.6780445,
+        "p99": 293.36430032,
+        "max": 480.67072
+      }
+    },
+    {
+      "id": "getBlockWithTxHashes",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 68420,
+        "rate": 2279.516410376602,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 68420,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 21.82258776778709,
+        "med": 19.059777500000003,
+        "p90": 28.8290142,
+        "p95": 33.29173909999997,
+        "p99": 112.09849316999986,
+        "max": 612.565158
+      }
+    },
+    {
+      "id": "getBlockWithTxs",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 22066,
+        "rate": 733.4725787269202,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 22066,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 65.9035414284422,
+        "med": 83.568689,
+        "p90": 102.384475,
+        "p95": 111.56948525,
+        "p99": 193.31387899999993,
+        "max": 458.152117
+      }
+    },
+    {
+      "id": "getStateUpdate",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 44825,
+        "rate": 1490.1060954200257,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 44825,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 32.65701191779186,
+        "med": 10.367967,
+        "p90": 85.123565,
+        "p95": 88.75281700000001,
+        "p99": 96.06540320000005,
+        "max": 231.652439
+      }
+    },
+    {
+      "id": "traceBlockTransactions",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 297,
+        "rate": 5.0607378112408155,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 297,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 6619.754086939395,
+        "med": 501.069721,
+        "p90": 16018.741712600004,
+        "p95": 18309.221905399998,
+        "p99": 24431.118112680037,
+        "max": 37038.165761
+      }
+    },
+    {
+      "id": "getTransactionByBlockIdAndIndex",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 63604,
+        "rate": 2119.3573776086105,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 63604,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 23.38086435524461,
+        "med": 8.318068,
+        "p90": 68.212154,
+        "p95": 73.62966319999997,
+        "p99": 86.5324305,
+        "max": 221.853904
+      }
+    },
+    {
+      "id": "getTransactionByHash",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 61868,
+        "rate": 2061.320860646993,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 61868,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 24.127081499886913,
+        "med": 16.67512,
+        "p90": 41.5899712,
+        "p95": 56.767735299999956,
+        "p99": 155.2950212900001,
+        "max": 523.649944
+      }
+    },
+    {
+      "id": "getTransactionReceipt",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 71447,
+        "rate": 2380.04119045184,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 71447,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 20.86855950622137,
+        "med": 18.557473,
+        "p90": 29.394039000000003,
+        "p95": 34.87603419999999,
+        "p99": 56.3358610999998,
+        "max": 250.691035
+      }
+    },
+    {
+      "id": "getTransactionStatus",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 76108,
+        "rate": 2535.8759576727116,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 76108,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 19.580972815485936,
+        "med": 12.452535000000001,
+        "p90": 34.26957,
+        "p95": 47.65965289999999,
+        "p99": 145.5663107599992,
+        "max": 667.676724
+      }
+    },
+    {
+      "id": "traceTransaction",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 422,
+        "rate": 10.412550624626592,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 422,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 4082.0433782630344,
+        "med": 1133.5097815,
+        "p90": 9942.713035,
+        "p95": 11155.72504655,
+        "p99": 14985.248446270001,
+        "max": 19688.682727
+      }
+    },
+    {
+      "id": "getClass",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 2534,
+        "rate": 83.07737152818116,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 2534,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 471.6244358374113,
+        "med": 404.98455,
+        "p90": 801.9362269,
+        "p95": 916.0374982499998,
+        "p99": 1303.5305373400001,
+        "max": 2281.70499
+      }
+    },
+    {
+      "id": "getClassAt",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 2569,
+        "rate": 84.217140832276,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 2569,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 465.04789405060274,
+        "med": 405.898979,
+        "p90": 789.15113,
+        "p95": 900.1164338,
+        "p99": 1238.6968587200088,
+        "max": 1802.611614
+      }
+    },
+    {
+      "id": "getClassHashAt",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 143480,
+        "rate": 4771.249049242999,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 143480,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 10.271632574595744,
+        "med": 2.341461,
+        "p90": 56.26780890000006,
+        "p95": 75.75610704999998,
+        "p99": 81.67397753999998,
+        "max": 96.124482
+      }
+    },
+    {
+      "id": "getCompiledCasm",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 1591,
+        "rate": 51.61953648224562,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 1591,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 658.5905084211184,
+        "med": 596.952336,
+        "p90": 1090.103583,
+        "p95": 1291.407212,
+        "p99": 1798.3263445999994,
+        "max": 2598.988542
+      }
+    },
+    {
+      "id": "getNonce",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 117649,
+        "rate": 3921.324108171027,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 117649,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 12.605931350729975,
+        "med": 4.876284,
+        "p90": 58.4511318,
+        "p95": 68.32116479999996,
+        "p99": 78.64198080000003,
+        "max": 159.444396
+      }
+    },
+    {
+      "id": "getStorageAt",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 95871,
+        "rate": 3193.560459267032,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 95871,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 15.530995182703837,
+        "med": 9.668893,
+        "p90": 36.309963,
+        "p95": 45.961729500000004,
+        "p99": 65.1992991,
+        "max": 189.782992
+      }
+    },
+    {
+      "id": "getEvents",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 5531,
+        "rate": 183.5479281163933,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 5531,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 271.1397986376791,
+        "med": 256.843628,
+        "p90": 447.708466,
+        "p95": 509.495235,
+        "p99": 660.0890095999999,
+        "max": 987.825766
+      }
+    },
+    {
+      "id": "getStorageProof",
+      "status": "passed",
+      "failureReason": null,
+      "requests": {
+        "count": 18773,
+        "rate": 623.9039933501423,
+        "failureRate": 0
+      },
+      "checks": {
+        "passes": 18773,
+        "failures": 0
+      },
+      "checkFailureRate": 0,
+      "droppedIterations": 0,
+      "latencyMs": {
+        "avg": 79.75473206493402,
+        "med": 57.121452,
+        "p90": 197.31354319999997,
+        "p95": 245.92515599999982,
+        "p99": 358.2782847599995,
+        "max": 642.670459
+      }
+    }
+  ]
+}
