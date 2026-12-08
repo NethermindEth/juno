@@ -50,7 +50,7 @@ jobs:
 
       # Exports the LiteLLM gateway virtual key into the job env as LITELLM_API_KEY.
       - name: Load gateway key from Infisical
-        uses: NethermindEth/github-workflows/get_infisical_secrets@c019847cfad6e01a8d910580fc8ca8872355753f # v5.1.2
+        uses: NethermindEth/github-workflows/get_infisical_secrets@ac05603195977b43df9e6826fe1fabc5d5c18d6c # v5.3.0
         with:
           identity-id: ${{ secrets.INFISICAL_IDENTITY_ID }}
           project-id: ${{ secrets.INFISICAL_PROJECT_ID }}
