@@ -47,6 +47,15 @@ func TestShortString(t *testing.T) {
 	})
 }
 
+func TestSetStringRejectsNegative(t *testing.T) {
+	for _, value := range []string{"-1", "-0x1", "-123"} {
+		t.Run(value, func(t *testing.T) {
+			f, err := new(felt.Felt).SetString(value)
+			require.Error(t, err, "got %s", f)
+		})
+	}
+}
+
 // TestJSONMarshal_ValueInInterface guards against a bug where felt types serialise
 // as [4]uint64 limbs instead of hex strings. This would happen if MarshalText
 // used a pointer receiver, which encoding/json cannot call on non-addressable
