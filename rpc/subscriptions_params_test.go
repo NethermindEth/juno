@@ -55,7 +55,7 @@ func TestSubscribeNewTransactionReceiptsParamsOrder(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			t.Cleanup(cancel)
 
-			conn, _, err := websocket.Dial(ctx, httpSrv.URL, nil) //nolint:bodyclose // websocket package closes resp.Body
+			conn, _, err := websocket.Dial(ctx, httpSrv.URL, nil) //nolint:bodyclose // lib closes Body
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = conn.CloseNow() })
 
