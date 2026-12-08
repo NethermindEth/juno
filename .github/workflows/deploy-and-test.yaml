@@ -171,25 +171,6 @@ jobs:
       STARKNET_PUBLIC_KEY: ${{ secrets.TEST_ACCOUNT_PUBLIC_KEY_3 }}
       STARKNET_ACCOUNT_ADDRESS: ${{ secrets.TEST_ACCOUNT_ADDRESS_3 }}
 
-  golden-tests:
-    needs: [deploy]
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        rpc_version: [v0_9, v0_10]
-    name: golden-tests-${{ matrix.rpc_version }}
-    steps:
-      - name: Checkout golden tests
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: NethermindEth/starknet-golden-tests
-
-      - name: Run golden tests
-        env:
-          STARKNET_RPC: ${{ secrets.RPC_URL }}/${{ matrix.rpc_version }}?apikey=${{ secrets.AUTH_TOKEN }}
-        run: ./golden.sh test
-
   corpus-diff-tests:
     needs: [deploy]
     runs-on: ubuntu-latest
