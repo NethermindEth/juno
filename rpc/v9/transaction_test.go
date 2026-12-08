@@ -677,10 +677,32 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 	})
 
 	t.Run("non-existent block number", func(t *testing.T) {
-		mockReader.EXPECT().TransactionByBlockNumberAndIndex(
-			gomock.Any(), gomock.Any()).Return(nil, db.ErrKeyNotFound)
-		blockID := blockIDNumber(t, rand.Uint64())
-		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, rand.Int())
+		mockReader := mocks.NewMockReader(gomock.NewController(t))
+		handler := rpc.New(mockReader, nil, nil, nil)
+		blockNumber := latestBlockNumber + 1
+		mockReader.EXPECT().TransactionByBlockNumberAndIndex(blockNumber, uint64(0)).
+			Return(nil, db.ErrKeyNotFound)
+		mockReader.EXPECT().BlockTransactionCountByNumber(blockNumber).
+			Return(uint64(0), db.ErrKeyNotFound)
+
+		blockID := blockIDNumber(t, blockNumber)
+		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, 0)
+		assert.Empty(t, txn)
+		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
+	})
+
+	t.Run("numbered block with out-of-range index", func(t *testing.T) {
+		mockReader := mocks.NewMockReader(gomock.NewController(t))
+		handler := rpc.New(mockReader, nil, nil, nil)
+		blockNumber := latestBlockNumber
+		index := len(latestBlock.Transactions)
+		mockReader.EXPECT().TransactionByBlockNumberAndIndex(blockNumber, uint64(index)).
+			Return(nil, db.ErrKeyNotFound)
+		mockReader.EXPECT().BlockTransactionCountByNumber(blockNumber).
+			Return(latestBlock.TransactionCount, nil)
+
+		blockID := blockIDNumber(t, blockNumber)
+		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, index)
 		assert.Empty(t, txn)
 		assert.Equal(t, rpccore.ErrInvalidTxIndex, rpcErr)
 	})

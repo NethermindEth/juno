@@ -506,6 +506,17 @@ func (h *Handler) TransactionByBlockIDAndIndex(
 
 	txn, err := h.bcReader.TransactionByBlockNumberAndIndex(blockNumber, uint64(txIndex))
 	if err != nil {
+		// A numbered lookup skips the block header, so a miss can mean either
+		// the block is missing or the index is out of range.
+		if blockID.IsNumber() && errors.Is(err, db.ErrKeyNotFound) {
+			_, blockErr := h.bcReader.BlockTransactionCountByNumber(blockNumber)
+			if errors.Is(blockErr, db.ErrKeyNotFound) {
+				return Transaction{}, rpccore.ErrBlockNotFound
+			}
+			if blockErr != nil {
+				return Transaction{}, rpccore.ErrInternal.CloneWithData(blockErr.Error())
+			}
+		}
 		return Transaction{}, rpccore.ErrInvalidTxIndex
 	}
 
