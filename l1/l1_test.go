@@ -514,7 +514,8 @@ func TestEventListenerCatchUp(t *testing.T) {
 		AnyTimes()
 
 	// LatestHeight=10, FinalisedHeight=5, catchUpChunkSize=1000 → single chunk [0, 10].
-	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(10), nil).Times(1)
+	// Catch-up, then the reconciliation scan after subscribing.
+	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(10), nil).Times(2)
 	provider.EXPECT().FinalisedHeight(gomock.Any()).Return(uint64(5), nil).AnyTimes()
 
 	backfilled := &l1.StateUpdate{

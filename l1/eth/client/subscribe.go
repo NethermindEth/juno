@@ -43,11 +43,7 @@ func (s *wsLogSub) Err() <-chan error { return s.errCh }
 func (s *wsLogSub) Unsubscribe() {
 	s.fail(nil)
 	s.transport.mu.Lock()
-	id := s.id
-	s.id = ""
-	if s.transport.subs != nil && id != "" {
-		delete(s.transport.subs, id)
-	}
+	id := s.transport.detachSub(s)
 	s.transport.mu.Unlock()
 
 	if id == "" {

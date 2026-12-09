@@ -24,6 +24,10 @@ var ErrTransportClosed = errors.New("transport closed")
 // fast enough, matching go-ethereum's behaviour.
 var ErrSubscriptionQueueOverflow = errors.New("subscription queue overflow (slow subscriber)")
 
+// ErrDuplicateSubscriptionID fails a subscription whose server-assigned id the
+// server handed out again to a newer eth_subscribe; the newer one receives.
+var ErrDuplicateSubscriptionID = errors.New("subscription id reassigned by server")
+
 const (
 	// wsReadLimit (16 MiB) is far above any real payload; it only stops a
 	// malicious server from forcing unbounded allocations.
@@ -193,7 +197,7 @@ func (t *wsTransport) dispatch(data []byte) {
 		Method string          `json:"method,omitempty"`
 	}
 	if err := json.Unmarshal(data, &probe); err != nil {
-		t.logger.Trace(
+		t.logger.Debug(
 			"drop unparseable frame",
 			zap.Int("bytes", len(data)),
 			zap.Error(err),
@@ -201,12 +205,13 @@ func (t *wsTransport) dispatch(data []byte) {
 		return
 	}
 	switch {
+	// Method first: some providers put an id on subscription error notifications.
 	case probe.Method == "eth_subscription":
 		t.dispatchNotification(data)
 	case len(probe.ID) > 0 && !isJSONNull(probe.ID):
 		t.dispatchResponse(data, probe.ID)
 	default:
-		t.logger.Trace(
+		t.logger.Debug(
 			"drop frame with no id and no recognised method",
 			zap.String("method", log.SanitizeString(probe.Method)),
 		)
@@ -288,10 +293,11 @@ func (t *wsTransport) dispatchNotification(data []byte) {
 		Params struct {
 			Subscription string          `json:"subscription"`
 			Result       json.RawMessage `json:"result"`
+			Error        *jsonrpc.Error  `json:"error"`
 		} `json:"params"`
 	}
 	if err := json.Unmarshal(data, &notif); err != nil {
-		t.logger.Trace(
+		t.logger.Debug(
 			"drop notification (decode failed)",
 			zap.Int("bytes", len(data)),
 			zap.Error(err),
@@ -302,11 +308,19 @@ func (t *wsTransport) dispatchNotification(data []byte) {
 	sub := t.subs[notif.Params.Subscription]
 	t.mu.Unlock()
 	if sub == nil {
-		// Late notification between our eth_unsubscribe and the server processing it. Harmless.
-		t.logger.Trace(
+		// Normal briefly after an eth_unsubscribe; persistent drops mean lost events.
+		t.logger.Debug(
 			"drop notification for unknown subscription",
 			zap.String("subscription", log.SanitizeString(notif.Params.Subscription)),
 		)
+		return
+	}
+	if notif.Params.Error != nil {
+		// The server already dropped the sub, so no eth_unsubscribe.
+		t.mu.Lock()
+		t.detachSub(sub)
+		t.mu.Unlock()
+		sub.fail(fmt.Errorf("subscription ended by server: %w", rpcError{notif.Params.Error}))
 		return
 	}
 	select {
@@ -321,15 +335,24 @@ func (t *wsTransport) dispatchNotification(data []byte) {
 
 func (t *wsTransport) removeSub(s *wsLogSub) {
 	t.mu.Lock()
-	id := s.id
-	s.id = ""
-	if t.subs != nil && id != "" {
-		delete(t.subs, id)
-	}
+	id := t.detachSub(s)
 	t.mu.Unlock()
 	if id != "" {
 		t.unsubscribeInBackground(id)
 	}
+}
+
+// detachSub unroutes s and returns the id to release server-side, or "" if s
+// no longer owns it: a reused id may route to a newer sub, which an
+// eth_unsubscribe would kill. Caller holds t.mu.
+func (t *wsTransport) detachSub(s *wsLogSub) string {
+	id := s.id
+	s.id = ""
+	if id == "" || t.subs[id] != s {
+		return ""
+	}
+	delete(t.subs, id)
+	return id
 }
 
 // shutdown is the single termination path. The cause is normalised so
@@ -492,9 +515,14 @@ func (t *wsTransport) registerSub(pendingSub *wsLogSub, subID string) bool {
 		t.unsubscribeInBackground(subID)
 		return false
 	default:
+		prev := t.subs[subID]
 		pendingSub.id = subID
 		t.subs[subID] = pendingSub
 		t.mu.Unlock()
+		// Its owner would otherwise wait on a sub that never delivers.
+		if prev != nil {
+			prev.fail(fmt.Errorf("%w: %s", ErrDuplicateSubscriptionID, log.SanitizeString(subID)))
+		}
 		return true
 	}
 }
@@ -515,10 +543,7 @@ func (t *wsTransport) cancelPending(id uint64, pendingSub *wsLogSub) {
 				t.orphanedSubs[id] = struct{}{}
 			}
 		}
-		if pendingSub.id != "" && t.subs != nil {
-			leakedSubID = pendingSub.id
-			delete(t.subs, leakedSubID)
-		}
+		leakedSubID = t.detachSub(pendingSub)
 	}
 	t.mu.Unlock()
 	if leakedSubID == "" {
