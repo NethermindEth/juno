@@ -330,7 +330,7 @@ func TestRunningEventFilter_OnReorgWithBatch_AtWindowBoundary(t *testing.T) {
 	fromBytes := eventFrom.Bytes()
 	headerKeys := [][]byte{fromBytes[:]}
 
-	setup := func(t *testing.T) (db.KeyValueStore, *core.Header, *bloom.BloomFilter) {
+	setup := func(t *testing.T) (db.KeyValueStore, *core.Header) {
 		t.Helper()
 		testDB := memory.New()
 
@@ -357,13 +357,13 @@ func TestRunningEventFilter_OnReorgWithBatch_AtWindowBoundary(t *testing.T) {
 			Number: boundary + 1,
 			Hash:   felt.NewRandom[felt.Felt](),
 		}
-		return testDB, header, testBloomWithKeys(t, headerKeys)
+		return testDB, header
 	}
 
 	t.Run(
 		"non-batched OnReorg on lazy filter silently over-clears at the boundary",
 		func(t *testing.T) {
-			testDB, header, _ := setup(t)
+			testDB, header := setup(t)
 			require.NoError(t, core.BlockHeadersByNumberBucket.Put(testDB, header.Number, header))
 			// Post-revert chain height already committed — pre-fix would commit
 			// this in a batch and then call OnReorg separately.
@@ -394,7 +394,7 @@ func TestRunningEventFilter_OnReorgWithBatch_AtWindowBoundary(t *testing.T) {
 	)
 
 	t.Run("fix: OnReorgWithBatch inside writeFn preserves on-chain block bits", func(t *testing.T) {
-		testDB, header, _ := setup(t)
+		testDB, header := setup(t)
 		require.NoError(t, core.BlockHeadersByNumberBucket.Put(testDB, header.Number, header))
 		writeBlockEventFrom(t, testDB, header.Number, eventFrom)
 		require.NoError(t, core.ChainHeightBucket.Put(testDB, struct{}{}, new(boundary+1)))

@@ -48,7 +48,7 @@ func (c *Client) doRequest[T any, V Validatable[T]](
 
 // buildQueryString builds the full URL with encoded parameters
 func buildQueryString(baseURL *url.URL, endpoint string, args map[string]string) *url.URL {
-	base := baseURL.JoinPath(endpoint)
+	base := baseURL.JoinPath(url.PathEscape(endpoint))
 
 	params := url.Values{}
 	for k, v := range args {

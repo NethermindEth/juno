@@ -61,7 +61,7 @@ func (endpoint *endpoint[K, F]) resource(key K) (resource, error) {
 }
 
 func (resource resource) url(feederURL *url.URL) *url.URL {
-	requestURL := feederURL.JoinPath(resource.name)
+	requestURL := feederURL.JoinPath(url.PathEscape(resource.name))
 	requestURL.RawQuery = resource.query.Encode()
 	return requestURL
 }
