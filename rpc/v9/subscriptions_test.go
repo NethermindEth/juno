@@ -2220,7 +2220,7 @@ func TestSubscribeTransactionReceipts(t *testing.T) {
 
 		subCtx := context.WithValue(t.Context(), jsonrpc.ConnKey{}, &fakeConn{w: serverConn})
 
-		id, rpcErr := handler.SubscribeNewTransactionReceipts(subCtx, addresses, nil)
+		id, rpcErr := handler.SubscribeNewTransactionReceipts(subCtx, nil, addresses)
 		assert.Zero(t, id)
 		assert.Equal(t, rpccore.ErrTooManyAddressesInFilter, rpcErr)
 	})
@@ -2625,7 +2625,7 @@ func createTestTransactionReceiptsWebsocket(
 	t.Helper()
 
 	return createTestWebsocket(t, func(ctx context.Context) (SubscriptionID, *jsonrpc.Error) {
-		return h.SubscribeNewTransactionReceipts(ctx, senderAddress, finalityStatus)
+		return h.SubscribeNewTransactionReceipts(ctx, finalityStatus, senderAddress)
 	})
 }
 
@@ -2678,7 +2678,7 @@ func TestSubscribeRespectsMemoryLimit(t *testing.T) {
 
 	t.Run("filter counts toward the charge", func(t *testing.T) {
 		handler, ctx := newHandler(), newCtx(t)
-		_, rpcErr := handler.SubscribeNewTransactionReceipts(ctx, []felt.Address{{}}, nil)
+		_, rpcErr := handler.SubscribeNewTransactionReceipts(ctx, nil, []felt.Address{{}})
 		assert.Equal(t, rpccore.ErrSubscriptionMemoryExhausted, rpcErr)
 	})
 

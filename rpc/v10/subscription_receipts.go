@@ -28,8 +28,8 @@ import (
 //nolint:lll,nolintlint // url exceeds line limit, nolintlint because conflicting line limit with other lint rules
 func (h *Handler) SubscribeNewTransactionReceipts(
 	ctx context.Context,
-	senderAddress []felt.Address,
 	finalityStatuses []TxnFinalityStatusWithoutL1,
+	senderAddress []felt.Address,
 ) (SubscriptionID, *jsonrpc.Error) {
 	wsConn, ok := jsonrpc.ConnFromContext(ctx)
 	if !ok {
