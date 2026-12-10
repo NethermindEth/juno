@@ -108,6 +108,8 @@ func (n *fakeNode) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch req.Method {
 	case "starknet_specVersion":
 		result = `"0.10.0"`
+	case "starknet_chainId":
+		result = `"0x534e5f5345504f4c4941"`
 	case "starknet_blockNumber":
 		result = strconv.Itoa(fakeLatestBlock)
 	case "starknet_getBlockWithTxs":
