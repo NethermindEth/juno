@@ -70,8 +70,5 @@ func isZero[T any](dst *T) bool {
 			zero = *(*byte)(unsafe.Add(base, i)) == 0
 		}
 	}
-	for i := size &^ (step - 1); zero && i < size; i++ {
-		zero = *(*byte)(unsafe.Add(base, i)) == 0
-	}
 	return zero || reflect.ValueOf(dst).Elem().IsZero()
 }
