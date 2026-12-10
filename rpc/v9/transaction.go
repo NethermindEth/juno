@@ -637,10 +637,10 @@ func (h *Handler) TransactionByBlockIDAndIndex(
 
 	txn, err := h.bcReader.TransactionByBlockNumberAndIndex(blockNumber, uint64(txIndex))
 	if err != nil {
-		// A numbered lookup skips the block header, so a miss can mean either
-		// the block is missing or the index is out of range.
+		// Pruning removes block commitments even when it retains the header.
+		// Check commitments only on a numbered transaction lookup miss.
 		if blockID.Type() == number && errors.Is(err, db.ErrKeyNotFound) {
-			_, blockErr := h.bcReader.BlockTransactionCountByNumber(blockNumber)
+			_, blockErr := h.bcReader.BlockCommitmentsByNumber(blockNumber)
 			if errors.Is(blockErr, db.ErrKeyNotFound) {
 				return Transaction{}, rpccore.ErrBlockNotFound
 			}
