@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strconv"
-	"strings"
 	"testing"
 
 	"github.com/NethermindEth/juno/blockchain/networks"
@@ -22,27 +21,6 @@ import (
 
 const rpcVersion = devnet.Version0_9
 
-func estimateFeeParams(blockID, flags string, transactions ...devnet.Transaction) string {
-	request := make([]string, len(transactions))
-	for i := range transactions {
-		request[i] = transactions[i].String()
-	}
-	return fmt.Sprintf(`{"request":[%s],"simulation_flags":%s,"block_id":%s}`,
-		strings.Join(request, ","), flags, blockID)
-}
-
-// estimateFee returns the estimates of the transactions. The call must succeed.
-func estimateFee(
-	t *testing.T, node *devnet.Node, blockID, flags string, transactions ...devnet.Transaction,
-) []devnet.FeeEstimate {
-	t.Helper()
-	params := estimateFeeParams(blockID, flags, transactions...)
-	var estimates []devnet.FeeEstimate
-	node.MustCall(t, "starknet_estimateFee", params, &estimates)
-	require.Len(t, estimates, len(transactions))
-	return estimates
-}
-
 func TestEstimateFee(t *testing.T) {
 	t.Parallel()
 	recipient := felt.FromUint64[felt.Address](0x105)
@@ -56,7 +34,7 @@ func TestEstimateFee(t *testing.T) {
 			sender.InvokeV3(t, 1, devnet.TransferSTRK(&recipient, 2000)),
 		}
 
-		params := estimateFeeParams(`"latest"`, `[]`, transactions...)
+		params := devnet.EstimateFeeParams(`"latest"`, `[]`, transactions...)
 		response := node.Call(t, "starknet_estimateFee", params)
 		require.Empty(t, response.Error)
 		steps, err := strconv.Atoi(response.Header.Get("X-Cairo-Steps"))
@@ -73,7 +51,7 @@ func TestEstimateFee(t *testing.T) {
 			`{"block_number":1}`,
 			fmt.Sprintf(`{"block_hash":%q}`, node.BlockHash(t, 1)),
 		} {
-			got := estimateFee(t, node.Node, blockID, `[]`, transactions...)
+			got := node.EstimateFee(t, blockID, `[]`, transactions...)
 			assert.Equal(t, estimates, got, blockID)
 		}
 
@@ -96,7 +74,7 @@ func TestEstimateFee(t *testing.T) {
 		node.MakeBlock(t)
 
 		deploy := account.DeployAccountV3(t)
-		estimate := estimateFee(t, node.Node, `"latest"`, `[]`, deploy)[0].OverallFee
+		estimate := node.EstimateFee(t, `"latest"`, `[]`, deploy)[0].OverallFee
 		node.Submit(t, deploy)
 		node.MakeBlock(t)
 		fee := node.ActualFee(t, &deploy.Hash)
@@ -118,20 +96,20 @@ func TestEstimateFee(t *testing.T) {
 		t.Parallel()
 		invalid := transfer.With("signature", []string{"0x1", "0x2"})
 
-		params := estimateFeeParams(`"latest"`, `[]`, invalid)
+		params := devnet.EstimateFeeParams(`"latest"`, `[]`, invalid)
 		response := node.Call(t, "starknet_estimateFee", params)
 		devnet.RequireExecutionError(t, response.Error, 0, "Account: invalid signature")
 		assert.Equal(t, "0", response.Header.Get("X-Cairo-Steps"))
 
-		validated := estimateFee(t, node.Node, `"latest"`, `[]`, transfer)
-		unvalidated := estimateFee(t, node.Node, `"latest"`, `["SKIP_VALIDATE"]`, invalid)
+		validated := node.EstimateFee(t, `"latest"`, `[]`, transfer)
+		unvalidated := node.EstimateFee(t, `"latest"`, `["SKIP_VALIDATE"]`, invalid)
 		assert.Negative(t, unvalidated[0].OverallFee.Cmp(&validated[0].OverallFee))
 	})
 
 	t.Run("a block with no L2 and no L1 data gas price reports the price 0", func(t *testing.T) {
 		t.Parallel()
 		// The genesis block has an L1 gas price of 0 and no other gas prices.
-		estimate := estimateFee(t, node.Node, `{"block_number":0}`, `[]`, transfer)[0]
+		estimate := node.EstimateFee(t, `{"block_number":0}`, `[]`, transfer)[0]
 		assert.True(t, estimate.L1GasPrice.IsZero())
 		assert.True(t, estimate.L2GasPrice.IsZero())
 		assert.True(t, estimate.L1DataGasPrice.IsZero())
@@ -150,7 +128,7 @@ func TestEstimateFee(t *testing.T) {
 			Selector: devnet.Selector("balanceOf"),
 			Calldata: []felt.Felt{felt.Felt(noSTRK.Address)},
 		}
-		estimateFee(t, node.Node, `"latest"`, `[]`, noSTRK.InvokeV3(t, 0, view))
+		node.EstimateFee(t, `"latest"`, `[]`, noSTRK.InvokeV3(t, 0, view))
 	})
 
 	t.Run("errors", func(t *testing.T) {
@@ -168,42 +146,42 @@ func TestEstimateFee(t *testing.T) {
 		}{
 			{
 				name:   "missing block number",
-				params: estimateFeeParams(`{"block_number":99}`, `[]`, transfer),
+				params: devnet.EstimateFeeParams(`{"block_number":99}`, `[]`, transfer),
 				check: func(t *testing.T, rpcErr json.RawMessage) {
 					require.JSONEq(t, blockNotFound, string(rpcErr))
 				},
 			},
 			{
 				name:   "missing block hash",
-				params: estimateFeeParams(`{"block_hash":"0x123"}`, `[]`, transfer),
+				params: devnet.EstimateFeeParams(`{"block_hash":"0x123"}`, `[]`, transfer),
 				check: func(t *testing.T, rpcErr json.RawMessage) {
 					require.JSONEq(t, blockNotFound, string(rpcErr))
 				},
 			},
 			{
 				name:   "the second transaction fails",
-				params: estimateFeeParams(`"latest"`, `[]`, transfer, noSuchFunction),
+				params: devnet.EstimateFeeParams(`"latest"`, `[]`, transfer, noSuchFunction),
 				check: func(t *testing.T, rpcErr json.RawMessage) {
 					devnet.RequireExecutionError(t, rpcErr, 1, "Result::unwrap failed")
 				},
 			},
 			{
 				name:   "unknown flag",
-				params: estimateFeeParams(`"latest"`, `["SKIP_EXECUTE"]`, transfer),
+				params: devnet.EstimateFeeParams(`"latest"`, `["SKIP_EXECUTE"]`, transfer),
 				check: func(t *testing.T, rpcErr json.RawMessage) {
 					devnet.RequireInvalidParams(t, rpcErr, "SKIP_EXECUTE")
 				},
 			},
 			{
 				name:   "no sender address",
-				params: estimateFeeParams(`"latest"`, `[]`, transfer.Without("sender_address")),
+				params: devnet.EstimateFeeParams(`"latest"`, `[]`, transfer.Without("sender_address")),
 				check: func(t *testing.T, rpcErr json.RawMessage) {
 					devnet.RequireInvalidParams(t, rpcErr, "SenderAddress")
 				},
 			},
 			{
 				name:   "no resource bounds",
-				params: estimateFeeParams(`"latest"`, `[]`, transfer.Without("resource_bounds")),
+				params: devnet.EstimateFeeParams(`"latest"`, `[]`, transfer.Without("resource_bounds")),
 				check: func(t *testing.T, rpcErr json.RawMessage) {
 					devnet.RequireInvalidParams(t, rpcErr, "ResourceBounds")
 				},

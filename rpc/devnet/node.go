@@ -199,3 +199,53 @@ func (n *Node) BlockHash(t testing.TB, number uint64) string {
 	n.MustCall(t, "starknet_getBlockWithTxHashes", params, &block)
 	return block.BlockHash
 }
+
+// EstimateFeeParams returns the starknet_estimateFee params.
+func EstimateFeeParams(blockID, flags string, transactions ...Transaction) string {
+	return executionParams("request", blockID, flags, transactions)
+}
+
+// SimulateParams returns the starknet_simulateTransactions params.
+func SimulateParams(blockID, flags string, transactions ...Transaction) string {
+	return executionParams("transactions", blockID, flags, transactions)
+}
+
+func executionParams(transactionsField, blockID, flags string, transactions []Transaction) string {
+	encoded := make([]json.RawMessage, len(transactions))
+	for i := range transactions {
+		encoded[i] = json.RawMessage(transactions[i].String())
+	}
+	params, err := json.Marshal(map[string]any{
+		transactionsField:  encoded,
+		"block_id":         json.RawMessage(blockID),
+		"simulation_flags": json.RawMessage(flags),
+	})
+	if err != nil {
+		panic(fmt.Errorf("encoding execution params: %w", err))
+	}
+	return string(params)
+}
+
+// EstimateFee returns the fee estimates of the transactions. The call must succeed.
+func (n *Node) EstimateFee(
+	t testing.TB, blockID, flags string, transactions ...Transaction,
+) []FeeEstimate {
+	t.Helper()
+	params := EstimateFeeParams(blockID, flags, transactions...)
+	var estimates []FeeEstimate
+	n.MustCall(t, "starknet_estimateFee", params, &estimates)
+	require.Len(t, estimates, len(transactions))
+	return estimates
+}
+
+// Simulate returns the simulated transactions. The call must succeed.
+func (n *Node) Simulate(
+	t testing.TB, blockID, flags string, transactions ...Transaction,
+) []SimulatedTransaction {
+	t.Helper()
+	params := SimulateParams(blockID, flags, transactions...)
+	var simulated []SimulatedTransaction
+	n.MustCall(t, "starknet_simulateTransactions", params, &simulated)
+	require.Len(t, simulated, len(transactions))
+	return simulated
+}
