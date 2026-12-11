@@ -5,6 +5,7 @@ import (
 	"slices"
 
 	"github.com/NethermindEth/juno/core/felt"
+	dbvalue "github.com/NethermindEth/juno/db/typed/value"
 	"github.com/NethermindEth/juno/utils/cbor"
 )
 
@@ -168,7 +169,7 @@ func (blockTransactionsPartialSerializer[E, S, T]) UnmarshalPartial(
 	value *T,
 ) error {
 	var blockTransactions BlockTransactions
-	remaining, err := cbor.UnmarshalFirst(data, &blockTransactions.Indexes)
+	remaining, err := dbvalue.UnmarshalFirstWithFallback(data, &blockTransactions.Indexes)
 	if err != nil {
 		return err
 	}
