@@ -142,7 +142,7 @@ func TestEstimateFee(t *testing.T) {
 	t.Run("an estimate does not need a fee token balance", func(t *testing.T) {
 		t.Parallel()
 		noSTRK := node.Account(t, "0x102")
-		balance := strkBalance(t, node.Node, &noSTRK.Address)
+		balance := strkBalance(t, node.Node, `"latest"`, &noSTRK.Address)
 		require.True(t, balance.IsZero())
 		view := devnet.Invocation{
 			To:       strk,

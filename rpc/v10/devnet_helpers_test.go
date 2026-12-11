@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/NethermindEth/juno/blockchain/networks"
@@ -22,13 +24,21 @@ func selector(name string) string {
 	return s.String()
 }
 
-func strkBalance(t *testing.T, node *devnet.Node, owner *felt.Address) felt.Felt {
-	t.Helper()
-	params := fmt.Sprintf(
-		`{"request":{"contract_address":%q,"entry_point_selector":%q,"calldata":[%q]},`+
-			`"block_id":"latest"}`,
-		strk.String(), selector("balanceOf"), owner.String(),
+func callParams(contract *felt.Address, function, blockID string, calldata ...string) string {
+	quoted := make([]string, len(calldata))
+	for i := range calldata {
+		quoted[i] = strconv.Quote(calldata[i])
+	}
+	return fmt.Sprintf(
+		`{"request":{"contract_address":%q,"entry_point_selector":%q,"calldata":[%s]},`+
+			`"block_id":%s}`,
+		contract.String(), selector(function), strings.Join(quoted, ","), blockID,
 	)
+}
+
+func strkBalance(t *testing.T, node *devnet.Node, blockID string, owner *felt.Address) felt.Felt {
+	t.Helper()
+	params := callParams(&strk, "balanceOf", blockID, owner.String())
 	var balance []felt.Felt
 	node.MustCall(t, "starknet_call", params, &balance)
 	require.Len(t, balance, 2) // u256: low, high
