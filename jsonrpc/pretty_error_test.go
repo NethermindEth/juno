@@ -84,12 +84,37 @@ var parseErrorTests = map[string]struct {
 
 	"param type mismatch": {
 		req: `{"jsonrpc": 5, "method": "x", "id": 1}`,
-		res: `{"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error","data":"{\"jsonrpc\": 5, \"method\": \"x\", \"id\": 1}\n            ^\nfield \"jsonrpc\" should be string, got number [line 1, position 13]"},"id":null}`,
+		res: `{"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request","data":"{\"jsonrpc\": 5, \"method\": \"x\", \"id\": 1}\n            ^\nfield \"jsonrpc\" should be string, got number [line 1, position 13]"},"id":null}`,
+	},
+
+	"type mismatch in a nested value": {
+		req: `{"jsonrpc": "2.0", "method": {"name": ["x", {"y": null}]}, "id": 1}`,
+		res: `{"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request","data":"{\"jsonrpc\": \"2.0\", \"method\": {\"name\": [\"x\", {\"y\": null}]}, \"id\": 1}\n                             ^\nfield \"method\" should be string, got object [line 1, position 30]"},"id":null}`,
+	},
+
+	"invalid json after a type mismatch": {
+		req: `{"jsonrpc": 5, "method": "x", "id": @}`,
+		res: `{"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error","data":"{\"jsonrpc\": 5, \"method\": \"x\", \"id\": @}\n                                    ^\nunexpected '@', expected a value [line 1, position 37]"},"id":null}`,
+	},
+
+	"missing closing brace after a type mismatch": {
+		req: `{"jsonrpc": 5, "method": "x", "id": 1`,
+		res: `{"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error","data":"{\"jsonrpc\": 5, \"method\": \"x\", \"id\": 1\n                                     ^\nunexpected end of input [line 1, position 38]"},"id":null}`,
+	},
+
+	"trailing data after a type mismatch": {
+		req: `{"jsonrpc": 5, "method": "x", "id": 1} trailing`,
+		res: `{"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error","data":"{\"jsonrpc\": 5, \"method\": \"x\", \"id\": 1} trailing\n                                       ^\nunexpected data after the request [line 1, position 40]"},"id":null}`,
+	},
+
+	"type mismatch keeps the marker when the request outgrows the window": {
+		req: `{"jsonrpc": 5, "method": "x", "params": [` + strings.Repeat(`"0x1", `, 200) + `"0x2"], "id": 1}`,
+		res: `{"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request","data":"{\"jsonrpc\": 5, \"method\": \"x\", \"params\": [\"0x1\", \"0x1\", \"0x1\", \"0x1\", \"0x1\"...\n            ^\nfield \"jsonrpc\" should be string, got number [line 1, position 13]"},"id":null}`,
 	},
 
 	"type mismatch behind the captured window drops the position and marker": {
 		req: `{"jsonrpc": ` + strings.Repeat("1", 600) + `, "method": "x", "id": 1}`,
-		res: `{"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error","data":"field \"jsonrpc\" should be string, got number"},"id":null}`,
+		res: `{"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request","data":"field \"jsonrpc\" should be string, got number"},"id":null}`,
 	},
 
 	"syntax error behind the captured window drops the position and marker": {
@@ -114,7 +139,7 @@ var parseErrorTests = map[string]struct {
 
 	"top-level type mismatch": {
 		req: `5`,
-		res: `{"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error","data":"5\n^\nexpected a JSON object, got number [line 1, position 1]"},"id":null}`,
+		res: `{"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request","data":"5\n^\nexpected a JSON object, got number [line 1, position 1]"},"id":null}`,
 	},
 
 	"untranslatable syntax error": {
@@ -202,6 +227,11 @@ var parseErrorTests = map[string]struct {
 	"rpc call with invalid JSON": {
 		req: `{"jsonrpc": "2.0", "method": "foobar, "params": "bar", "baz]`,
 		res: `{"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error","data":"{\"jsonrpc\": \"2.0\", \"method\": \"foobar, \"params\": \"bar\", \"baz]\n                                       ^\nunexpected 'p', expected ',' or '}' [line 1, position 40]"},"id":null}`,
+	},
+
+	"rpc call with invalid Request object": {
+		req: `{"jsonrpc": "2.0", "method": 1, "params": "bar"}`,
+		res: `{"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request","data":"{\"jsonrpc\": \"2.0\", \"method\": 1, \"params\": \"bar\"}\n                             ^\nfield \"method\" should be string, got number [line 1, position 30]"},"id":null}`,
 	},
 
 	"rpc call Batch, invalid JSON:": {
