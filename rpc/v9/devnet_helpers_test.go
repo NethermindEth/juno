@@ -3,6 +3,9 @@ package rpcv9_test
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/NethermindEth/juno/blockchain/networks"
@@ -21,13 +24,21 @@ func selector(name string) string {
 	return s.String()
 }
 
-func strkBalance(t *testing.T, node *devnet.Node, owner *felt.Address) felt.Felt {
-	t.Helper()
-	params := fmt.Sprintf(
-		`{"request":{"contract_address":%q,"entry_point_selector":%q,"calldata":[%q]},`+
-			`"block_id":"latest"}`,
-		strk.String(), selector("balanceOf"), owner.String(),
+func callParams(contract *felt.Address, function, blockID string, calldata ...string) string {
+	quoted := make([]string, len(calldata))
+	for i := range calldata {
+		quoted[i] = strconv.Quote(calldata[i])
+	}
+	return fmt.Sprintf(
+		`{"request":{"contract_address":%q,"entry_point_selector":%q,"calldata":[%s]},`+
+			`"block_id":%s}`,
+		contract.String(), selector(function), strings.Join(quoted, ","), blockID,
 	)
+}
+
+func strkBalance(t *testing.T, node *devnet.Node, blockID string, owner *felt.Address) felt.Felt {
+	t.Helper()
+	params := callParams(&strk, "balanceOf", blockID, owner.String())
 	var balance []felt.Felt
 	node.MustCall(t, "starknet_call", params, &balance)
 	require.Len(t, balance, 2) // u256: low, high
@@ -99,6 +110,39 @@ func requireExecutionError(t *testing.T, rpcErr json.RawMessage, index int, reas
 	require.Equal(t, "Transaction execution error", got.Message)
 	require.Equal(t, index, got.Data.TransactionIndex)
 	require.Contains(t, string(got.Data.ExecutionError), reason)
+}
+
+// sortedSets decodes the JSON and sorts each array in each state_diff and initial_reads. The
+// spec does not fix the order of these arrays.
+func sortedSets(t *testing.T, raw json.RawMessage) any {
+	t.Helper()
+	var value any
+	require.NoError(t, json.Unmarshal(raw, &value))
+	sortSets(t, value, false)
+	return value
+}
+
+func sortSets(t *testing.T, value any, inSet bool) {
+	t.Helper()
+	switch value := value.(type) {
+	case map[string]any:
+		for key, field := range value {
+			sortSets(t, field, inSet || key == "state_diff" || key == "initial_reads")
+		}
+	case []any:
+		for _, element := range value {
+			sortSets(t, element, inSet)
+		}
+		if inSet {
+			slices.SortFunc(value, func(a, b any) int {
+				aJSON, err := json.Marshal(a)
+				require.NoError(t, err)
+				bJSON, err := json.Marshal(b)
+				require.NoError(t, err)
+				return slices.Compare(aJSON, bJSON)
+			})
+		}
+	}
 }
 
 // requireInvalidParams checks that the error is INVALID_PARAMS and that its data names the

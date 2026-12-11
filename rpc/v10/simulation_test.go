@@ -230,7 +230,7 @@ func TestSimulateTransactions(t *testing.T) {
 				strkValues = append(strkValues, read.Value)
 			}
 		}
-		assert.Contains(t, strkValues, strkBalance(t, node.Node, &sender.Address))
+		assert.Contains(t, strkValues, strkBalance(t, node.Node, `"latest"`, &sender.Address))
 	})
 
 	t.Run("a transaction that fails in __execute__ is reverted", func(t *testing.T) {
