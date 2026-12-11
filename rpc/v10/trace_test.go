@@ -1389,6 +1389,81 @@ func TestCall(t *testing.T) {
 	})
 }
 
+type initialReadsTestCase struct {
+	name                 string
+	traceFlags           []rpcv10.TraceFlag
+	simulationFlags      []rpcv10.SimulationFlag
+	initialReads         *vm.InitialReads
+	expectedInitialReads *rpcv10.InitialReads
+}
+
+// initialReadsTestCases returns the test cases for the RETURN_INITIAL_READS flag.
+func initialReadsTestCases() []initialReadsTestCase {
+	addr := felt.FromUint64[felt.Address](123)
+	key := felt.FromUint64[felt.Felt](456)
+	value := felt.FromUint64[felt.Felt](789)
+
+	return []initialReadsTestCase{
+		{
+			name:            "with flag and non-empty initial reads",
+			traceFlags:      []rpcv10.TraceFlag{rpcv10.TraceReturnInitialReadsFlag},
+			simulationFlags: []rpcv10.SimulationFlag{rpcv10.ReturnInitialReadsFlag},
+			initialReads: &vm.InitialReads{
+				Storage: []vm.InitialReadsStorageEntry{
+					{ContractAddress: addr, Key: key, Value: value},
+				},
+				Nonces:            []vm.InitialReadsNonceEntry{},
+				ClassHashes:       []vm.InitialReadsClassHashEntry{},
+				DeclaredContracts: []vm.InitialReadsDeclaredContractEntry{},
+			},
+			expectedInitialReads: &rpcv10.InitialReads{
+				Storage:           []rpcv10.StorageEntry{{ContractAddress: addr, Key: key, Value: value}},
+				Nonces:            []rpcv10.NonceEntry{},
+				ClassHashes:       []rpcv10.ClassHashEntry{},
+				DeclaredContracts: []rpcv10.DeclaredContractEntry{},
+			},
+		},
+		{
+			name:            "with flag but empty initial reads",
+			traceFlags:      []rpcv10.TraceFlag{rpcv10.TraceReturnInitialReadsFlag},
+			simulationFlags: []rpcv10.SimulationFlag{rpcv10.ReturnInitialReadsFlag},
+			initialReads: &vm.InitialReads{
+				Storage:           []vm.InitialReadsStorageEntry{},
+				Nonces:            []vm.InitialReadsNonceEntry{},
+				ClassHashes:       []vm.InitialReadsClassHashEntry{},
+				DeclaredContracts: []vm.InitialReadsDeclaredContractEntry{},
+			},
+			expectedInitialReads: &rpcv10.InitialReads{
+				Storage:           []rpcv10.StorageEntry{},
+				Nonces:            []rpcv10.NonceEntry{},
+				ClassHashes:       []rpcv10.ClassHashEntry{},
+				DeclaredContracts: []rpcv10.DeclaredContractEntry{},
+			},
+		},
+		{
+			name:            "without flag",
+			traceFlags:      []rpcv10.TraceFlag{},
+			simulationFlags: []rpcv10.SimulationFlag{},
+			initialReads: &vm.InitialReads{
+				Storage: []vm.InitialReadsStorageEntry{
+					{ContractAddress: addr, Key: key, Value: value},
+				},
+				Nonces:            []vm.InitialReadsNonceEntry{},
+				ClassHashes:       []vm.InitialReadsClassHashEntry{},
+				DeclaredContracts: []vm.InitialReadsDeclaredContractEntry{},
+			},
+			expectedInitialReads: nil,
+		},
+		{
+			name:                 "with flag but VM returns no initial reads",
+			traceFlags:           []rpcv10.TraceFlag{rpcv10.TraceReturnInitialReadsFlag},
+			simulationFlags:      []rpcv10.SimulationFlag{rpcv10.ReturnInitialReadsFlag},
+			initialReads:         nil,
+			expectedInitialReads: nil,
+		},
+	}
+}
+
 func TestTraceBlockTransactionsWithReturnInitialReads(t *testing.T) {
 	t.Parallel()
 	n := &networks.Mainnet
