@@ -2,6 +2,7 @@ package devnet
 
 import (
 	"encoding/json"
+	"slices"
 	"testing"
 
 	"github.com/NethermindEth/juno/core/felt"
@@ -67,4 +68,37 @@ func RequireInvalidParams(t testing.TB, rpcErr json.RawMessage, field string) {
 	require.Equal(t, invalidParams, got.Code)
 	require.Equal(t, "Invalid Params", got.Message)
 	require.Contains(t, got.Data, field)
+}
+
+// SortedSets decodes the JSON and sorts each array in each state_diff and initial_reads. The
+// spec does not fix the order of these arrays.
+func SortedSets(t testing.TB, raw json.RawMessage) any {
+	t.Helper()
+	var value any
+	require.NoError(t, json.Unmarshal(raw, &value))
+	sortSets(t, value, false)
+	return value
+}
+
+func sortSets(t testing.TB, value any, inSet bool) {
+	t.Helper()
+	switch value := value.(type) {
+	case map[string]any:
+		for key, field := range value {
+			sortSets(t, field, inSet || key == "state_diff" || key == "initial_reads")
+		}
+	case []any:
+		for _, element := range value {
+			sortSets(t, element, inSet)
+		}
+		if inSet {
+			slices.SortFunc(value, func(a, b any) int {
+				aJSON, err := json.Marshal(a)
+				require.NoError(t, err)
+				bJSON, err := json.Marshal(b)
+				require.NoError(t, err)
+				return slices.Compare(aJSON, bJSON)
+			})
+		}
+	}
 }
