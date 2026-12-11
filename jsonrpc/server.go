@@ -419,9 +419,8 @@ func (s *Server) HandleReadWriter(
 	return nil
 }
 
-// requestDecoder decodes a single request. JSON that does not fit a Request is
-// an Invalid Request, not a Parse error, so on a type mismatch it records the
-// error and reads the rest of the value, and only invalid JSON fails the decode.
+// requestDecoder decodes a single request. Valid JSON that does not fit a
+// Request sets invalidRequest instead of failing the decode.
 type requestDecoder struct {
 	req    Request
 	window *windowBuffer
@@ -437,6 +436,7 @@ func (d *requestDecoder) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	}
 	// Build the data now, as reading the rest can push the mismatch out of the window
 	d.invalidRequest = prettyParseError(d.window, err)
+	// Read the rest, so invalid JSON after the mismatch is still a Parse error
 	for dec.StackDepth() > depth {
 		if _, err := dec.ReadToken(); err != nil {
 			return err
