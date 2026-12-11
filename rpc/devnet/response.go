@@ -34,6 +34,13 @@ type SimulatedTransaction struct {
 	FeeEstimation    FeeEstimate                `json:"fee_estimation"`
 }
 
+// TracedBlockTransaction is one element of the starknet_traceBlockTransactions result. The trace
+// stays JSON.
+type TracedBlockTransaction struct {
+	TransactionHash felt.TransactionHash `json:"transaction_hash"`
+	TraceRoot       json.RawMessage      `json:"trace_root"`
+}
+
 // GasCost returns the sum of the consumed gas times its price, for each resource.
 func (f *FeeEstimate) GasCost() felt.Felt {
 	var cost, resourceCost felt.Felt
