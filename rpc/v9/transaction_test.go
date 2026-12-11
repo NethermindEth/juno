@@ -13,6 +13,7 @@ import (
 	"github.com/NethermindEth/juno/adapters/adaptfeeder"
 	"github.com/NethermindEth/juno/adapters/adaptfeeder/adaptfeedertest"
 	"github.com/NethermindEth/juno/adapters/sn2core"
+	"github.com/NethermindEth/juno/blockchain"
 	"github.com/NethermindEth/juno/blockchain/networks"
 	"github.com/NethermindEth/juno/clients/feeder"
 	"github.com/NethermindEth/juno/clients/gateway"
@@ -23,6 +24,8 @@ import (
 	"github.com/NethermindEth/juno/feed"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mocks"
+	"github.com/NethermindEth/juno/pruner"
+	"github.com/NethermindEth/juno/pruner/testutils"
 	"github.com/NethermindEth/juno/rpc/rpccore"
 	rpc "github.com/NethermindEth/juno/rpc/v9"
 	"github.com/NethermindEth/juno/starknet"
@@ -677,10 +680,75 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 	})
 
 	t.Run("non-existent block number", func(t *testing.T) {
-		mockReader.EXPECT().TransactionByBlockNumberAndIndex(
-			gomock.Any(), gomock.Any()).Return(nil, db.ErrKeyNotFound)
-		blockID := blockIDNumber(t, rand.Uint64())
-		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, rand.Int())
+		blockNumber := latestBlockNumber + 1
+		mockReader.EXPECT().TransactionByBlockNumberAndIndex(blockNumber, uint64(0)).
+			Return(nil, db.ErrKeyNotFound)
+		mockReader.EXPECT().BlockCommitmentsByNumber(blockNumber).
+			Return(nil, db.ErrKeyNotFound)
+
+		blockID := blockIDNumber(t, blockNumber)
+		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, 0)
+		assert.Empty(t, txn)
+		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
+	})
+
+	t.Run("numbered block with out-of-range index", func(t *testing.T) {
+		blockNumber := latestBlockNumber
+		index := len(latestBlock.Transactions)
+		mockReader.EXPECT().TransactionByBlockNumberAndIndex(blockNumber, uint64(index)).
+			Return(nil, db.ErrKeyNotFound)
+		mockReader.EXPECT().BlockCommitmentsByNumber(blockNumber).
+			Return(&core.BlockCommitments{}, nil)
+
+		blockID := blockIDNumber(t, blockNumber)
+		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, index)
+		assert.Empty(t, txn)
+		assert.Equal(t, rpccore.ErrInvalidTxIndex, rpcErr)
+	})
+
+	t.Run("pruned numbered block with a retained header", func(t *testing.T) {
+		database := testutils.NewPebbleTestDB(t)
+		const blockNumber uint64 = 1
+		testutils.StoreBlock(t, database, blockNumber)
+		testutils.WithBatch(t, database, func(batch db.Batch) error {
+			return pruner.PruneBlockDataUpto(batch, blockNumber+1)
+		})
+		chain := blockchain.New(database, n)
+		_, err := chain.BlockHeaderByNumber(blockNumber)
+		require.NoError(t, err)
+		require.False(t, testutils.TransactionsExist(database, blockNumber))
+
+		handler := rpc.New(chain, nil, nil, nil)
+		blockID := blockIDNumber(t, blockNumber)
+		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, 0)
+		assert.Empty(t, txn)
+		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
+	})
+
+	t.Run("block retention lookup fails", func(t *testing.T) {
+		blockNumber := latestBlockNumber
+		readErr := errors.New("could not read block commitments")
+		mockReader.EXPECT().TransactionByBlockNumberAndIndex(blockNumber, uint64(0)).
+			Return(nil, db.ErrKeyNotFound)
+		mockReader.EXPECT().BlockCommitmentsByNumber(blockNumber).Return(nil, readErr)
+
+		blockID := blockIDNumber(t, blockNumber)
+		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, 0)
+		assert.Empty(t, txn)
+		assert.Equal(t, rpccore.ErrInternal.CloneWithData(readErr.Error()), rpcErr)
+	})
+
+	t.Run("retained numbered block without transactions", func(t *testing.T) {
+		database := testutils.NewPebbleTestDB(t)
+		const blockNumber uint64 = 1
+		header := &core.Header{Number: blockNumber, Hash: felt.NewRandom[felt.Felt]()}
+		require.NoError(t, core.BlockHeadersByNumberBucket.Put(database, blockNumber, header))
+		require.NoError(t, core.BlockCommitmentsBucket.Put(database, blockNumber, &core.BlockCommitments{}))
+		require.NoError(t, core.WriteTransactionsAndReceipts(database, blockNumber, nil, nil))
+
+		handler := rpc.New(blockchain.New(database, n), nil, nil, nil)
+		blockID := blockIDNumber(t, blockNumber)
+		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, 0)
 		assert.Empty(t, txn)
 		assert.Equal(t, rpccore.ErrInvalidTxIndex, rpcErr)
 	})

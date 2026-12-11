@@ -506,6 +506,17 @@ func (h *Handler) TransactionByBlockIDAndIndex(
 
 	txn, err := h.bcReader.TransactionByBlockNumberAndIndex(blockNumber, uint64(txIndex))
 	if err != nil {
+		// Pruning removes block commitments even when it retains the header.
+		// Check commitments only on a numbered transaction lookup miss.
+		if blockID.IsNumber() && errors.Is(err, db.ErrKeyNotFound) {
+			_, blockErr := h.bcReader.BlockCommitmentsByNumber(blockNumber)
+			if errors.Is(blockErr, db.ErrKeyNotFound) {
+				return Transaction{}, rpccore.ErrBlockNotFound
+			}
+			if blockErr != nil {
+				return Transaction{}, rpccore.ErrInternal.CloneWithData(blockErr.Error())
+			}
+		}
 		return Transaction{}, rpccore.ErrInvalidTxIndex
 	}
 
