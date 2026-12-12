@@ -68,7 +68,7 @@ jobs:
 
       - name: Claude review
         id: claude
-        uses: anthropics/claude-code-action@aa8a7738e48bf30a40ee499ce818bef081c5ab5e # v1.0.257
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           ANTHROPIC_BASE_URL: https://litellm.nethermind.dev # org LiteLLM gateway
           # Fail a stalled gateway request fast instead of after the 10 min default.
