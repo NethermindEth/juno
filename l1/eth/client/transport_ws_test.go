@@ -13,8 +13,11 @@ import (
 	"github.com/NethermindEth/juno/l1/eth"
 	"github.com/NethermindEth/juno/l1/eth/client"
 	"github.com/NethermindEth/juno/l1/internal/clienttest"
+	"github.com/NethermindEth/juno/utils/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestWS_UnaryCall(t *testing.T) {
@@ -68,9 +71,24 @@ func TestWS_PingsServerPeriodically(t *testing.T) {
 
 func TestWS_UnansweredPingClosesConn(t *testing.T) {
 	srv := clienttest.NewTestServer(t)
-	srv.SetDropPings(true)
-	newTestClient(t, srv, client.WithPingConfig(20*time.Millisecond, 50*time.Millisecond))
+	srv.SetHandler(func(_ clienttest.TestRequest) (any, *clienttest.TestRPCError) {
+		return "0xfeed", nil
+	})
+	cli := newTestClient(t, srv, client.WithPingConfig(20*time.Millisecond, 50*time.Millisecond))
 
+	sink := make(chan *eth.Log, 1)
+	sub, err := cli.SubscribeLogs(t.Context(), client.FilterQuery{}, sink)
+	require.NoError(t, err)
+	srv.SetDropPings(true)
+
+	// The client, not just the server, must see the conn as dead.
+	select {
+	case err := <-sub.Err():
+		require.ErrorIs(t, err, client.ErrTransportClosed)
+		assert.Contains(t, err.Error(), "pinging ws")
+	case <-time.After(2 * time.Second):
+		t.Fatal("Err() did not fire after ping timeout")
+	}
 	require.Eventually(t, func() bool { return srv.WSConnCount() == 0 },
 		2*time.Second, 10*time.Millisecond, "conn not closed after ping timeout")
 }
@@ -567,4 +585,152 @@ func TestWS_SlowSubscriberFailsInsteadOfStallingConn(t *testing.T) {
 	raw, err := cli.Call(ctx, "eth_chainId")
 	require.NoError(t, err, "unary call stalled by a slow subscriber")
 	assert.Equal(t, `"0x1"`, string(raw))
+}
+
+// TestWS_DuplicateSubscriptionIDFailsPreviousOwner: a server that hands out
+// the same id twice routes it to the newer subscription only, so the older one
+// must fail, and its Unsubscribe must not tear down the newer one.
+func TestWS_DuplicateSubscriptionIDFailsPreviousOwner(t *testing.T) {
+	const subID = "0xd0d0"
+	var unsubCalls atomic.Int32
+	srv := clienttest.NewTestServer(t)
+	srv.SetHandler(func(req clienttest.TestRequest) (any, *clienttest.TestRPCError) {
+		switch req.Method {
+		case "eth_subscribe":
+			return subID, nil
+		case "eth_unsubscribe":
+			unsubCalls.Add(1)
+			return true, nil
+		case "eth_chainId":
+			return "0x1", nil
+		}
+		return nil, &clienttest.TestRPCError{Code: -32601, Message: req.Method}
+	})
+
+	cli := newTestClient(t, srv)
+
+	firstSink := make(chan *eth.Log, 1)
+	first, err := cli.SubscribeLogs(t.Context(), client.FilterQuery{}, firstSink)
+	require.NoError(t, err)
+	secondSink := make(chan *eth.Log, 1)
+	second, err := cli.SubscribeLogs(t.Context(), client.FilterQuery{}, secondSink)
+	require.NoError(t, err)
+	defer second.Unsubscribe()
+
+	select {
+	case err := <-first.Err():
+		require.ErrorIs(t, err, client.ErrDuplicateSubscriptionID)
+	case <-time.After(2 * time.Second):
+		t.Fatal("first subscription's Err() did not fire on a reused id")
+	}
+
+	first.Unsubscribe()
+	// A unary round trip orders any eth_unsubscribe the client sent before it.
+	_, err = cli.ChainID(t.Context())
+	require.NoError(t, err)
+	assert.Zero(t, unsubCalls.Load(), "eth_unsubscribe would cancel the second subscription")
+
+	require.NoError(t, srv.PushNotification(t.Context(), subID, map[string]any{
+		"topics":      []string{"0xdb80dd488acf86d17c747445b0eabb5d57c541d3bd7b6b87af987858e5066b2b"},
+		"data":        "0x",
+		"blockNumber": "0x10",
+		"removed":     false,
+	}))
+	got := receiveLogs(t, secondSink, 1, 2*time.Second)
+	require.Len(t, got, 1)
+	assert.Equal(t, uint64(0x10), uint64(got[0].BlockNumber))
+	assert.Empty(t, firstSink)
+
+	select {
+	case err, open := <-second.Err():
+		t.Fatalf("second subscription's Err() fired: err=%v open=%v", err, open)
+	default:
+	}
+}
+
+// TestWS_DroppedNotificationsAreLoggedAtDebug: notifications the client
+// cannot route or decode must be visible without trace logging.
+func TestWS_DroppedNotificationsAreLoggedAtDebug(t *testing.T) {
+	srv := clienttest.NewTestServer(t)
+	srv.SetHandler(func(_ clienttest.TestRequest) (any, *clienttest.TestRPCError) {
+		return "0x1", nil
+	})
+	obsCore, logs := observer.New(zapcore.DebugLevel)
+	cli := newTestClient(t, srv, client.WithLogger(log.NewZapLoggerWithCore(obsCore)))
+
+	frames := [][]byte{
+		[]byte(`{"jsonrpc":"2.0","method":"eth_subscription",` +
+			`"params":{"subscription":"0xdead","result":{}}}`),
+		[]byte(`{"jsonrpc":"2.0","method":"eth_subscription","params":"oops"}`),
+	}
+	for _, f := range frames {
+		require.NoError(t, srv.PushRawFrame(t.Context(), f))
+	}
+	// The read loop handles frames in order, so the reply follows the drops.
+	_, err := cli.ChainID(t.Context())
+	require.NoError(t, err)
+
+	for _, msg := range []string{
+		"drop notification for unknown subscription",
+		"drop notification (decode failed)",
+	} {
+		entries := logs.FilterMessage(msg).All()
+		require.Len(t, entries, 1, msg)
+		assert.Equal(t, zapcore.DebugLevel, entries[0].Level, msg)
+	}
+}
+
+// TestWS_SubscriptionErrorNotificationFailsSub: a provider that ends a
+// subscription announces it as a notification carrying an error (and an id,
+// which must not route it as a response). The cause must reach Err(), and the
+// connection must stay usable for a new subscription.
+func TestWS_SubscriptionErrorNotificationFailsSub(t *testing.T) {
+	var subscribes, unsubCalls atomic.Int32
+	srv := clienttest.NewTestServer(t)
+	srv.SetHandler(func(req clienttest.TestRequest) (any, *clienttest.TestRPCError) {
+		switch req.Method {
+		case "eth_subscribe":
+			return fmt.Sprintf("0x%x", 0xa0+subscribes.Add(1)), nil
+		case "eth_unsubscribe":
+			unsubCalls.Add(1)
+			return true, nil
+		}
+		return nil, &clienttest.TestRPCError{Code: -32601, Message: req.Method}
+	})
+
+	cli := newTestClient(t, srv)
+
+	first, err := cli.SubscribeLogs(t.Context(), client.FilterQuery{}, make(chan *eth.Log, 1))
+	require.NoError(t, err)
+
+	// Verbatim shape seen from publicnode.
+	frame := `{"jsonrpc":"2.0","method":"eth_subscription",` +
+		`"params":{"error":{"code":-32000,"message":"Subscription timed out"},` +
+		`"subscription":"0xa1"},"id":1}`
+	require.NoError(t, srv.PushRawFrame(t.Context(), []byte(frame)))
+
+	select {
+	case err := <-first.Err():
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "Subscription timed out")
+		assert.Contains(t, err.Error(), "-32000")
+	case <-time.After(2 * time.Second):
+		t.Fatal("Err() did not fire on a subscription error notification")
+	}
+	first.Unsubscribe()
+
+	sink := make(chan *eth.Log, 1)
+	second, err := cli.SubscribeLogs(t.Context(), client.FilterQuery{}, sink)
+	require.NoError(t, err)
+	defer second.Unsubscribe()
+	require.NoError(t, srv.PushNotification(t.Context(), "0xa2", map[string]any{
+		"topics":      []string{"0xdb80dd488acf86d17c747445b0eabb5d57c541d3bd7b6b87af987858e5066b2b"},
+		"data":        "0x",
+		"blockNumber": "0x10",
+		"removed":     false,
+	}))
+	got := receiveLogs(t, sink, 1, 2*time.Second)
+	require.Len(t, got, 1)
+	assert.Equal(t, 1, srv.WSConnCount(), "the connection must survive the error notification")
+	assert.Zero(t, unsubCalls.Load(), "the server already dropped the failed subscription")
 }

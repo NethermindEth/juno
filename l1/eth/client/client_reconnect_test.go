@@ -8,7 +8,11 @@ import (
 	"github.com/NethermindEth/juno/l1/eth"
 	"github.com/NethermindEth/juno/l1/eth/client"
 	"github.com/NethermindEth/juno/l1/internal/clienttest"
+	"github.com/NethermindEth/juno/utils/log"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/zap/zapcore"
+	"go.uber.org/zap/zaptest/observer"
 )
 
 func TestClient_RedialsAfterTransportDrop(t *testing.T) {
@@ -158,6 +162,25 @@ func TestClient_DialFailuresDontHangCallers(t *testing.T) {
 		case <-time.After(5 * time.Second):
 			t.Fatal("caller hung on a failing redial")
 		}
+	}
+}
+
+// TestClient_FailedRedialLogsAtDebug: every caller already gets the redial
+// error, so the client's own log of it stays out of Warn during an outage.
+func TestClient_FailedRedialLogsAtDebug(t *testing.T) {
+	srv := clienttest.NewTestServer(t)
+	obsCore, logs := observer.New(zapcore.DebugLevel)
+	// newTestClient waits for the server to register the conn, so Close kills it.
+	cli := newTestClient(t, srv, client.WithLogger(log.NewZapLoggerWithCore(obsCore)))
+
+	srv.Close()
+	_, err := cli.ChainID(t.Context())
+	require.Error(t, err)
+
+	entries := logs.FilterMessage("redial failed").All()
+	require.NotEmpty(t, entries)
+	for _, e := range entries {
+		assert.Equal(t, zapcore.DebugLevel, e.Level)
 	}
 }
 
