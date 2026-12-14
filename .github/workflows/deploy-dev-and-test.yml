@@ -26,6 +26,8 @@ jobs:
 
   smoke_test_100_blocks:
     needs: [build]
+    # Dependabot has no access to the secrets necessary to run this workflow
+    if: github.actor != 'dependabot[bot]'
     uses: ./.github/workflows/smoke-test.yaml
     with:
       docker_image_tag: ${{ needs.build.outputs.docker_image_tag }}
@@ -35,6 +37,9 @@ jobs:
 
   dev_deploy_test:
     needs: [build]
+    # Same reason as smoke_test_100_blocks. Skipping here also keeps Dependabot builds off
+    # the dev environment: "Deploy image" retags dev :latest before any secret is read.
+    if: github.actor != 'dependabot[bot]'
     uses: ./.github/workflows/deploy-and-test.yaml
     with:
       docker_image_tag: ${{ needs.build.outputs.docker_image_tag }}
