@@ -1,10 +1,12 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"iter"
 
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/indexed"
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/db/typed/value"
 	"github.com/NethermindEth/juno/utils/cbor"
@@ -228,7 +230,8 @@ func GetTransactionsByBlockNumberIter(
 	return blockTransactions.Transactions().Iter()
 }
 
-// GetTransactionByBlockAndIndex returns a transaction by block number and index
+// GetTransactionByBlockAndIndex returns db.ErrKeyNotFound if the block's transaction
+// data is missing and indexed.ErrIndexOutOfBounds if the index is outside that data.
 func GetTransactionByBlockAndIndex(
 	r db.KeyValueReader,
 	blockNumber uint64,
@@ -247,7 +250,11 @@ func GetTransactionByHash(
 		return nil, err
 	}
 
-	return GetTransactionByBlockAndIndex(r, blockNumIndex.Number, blockNumIndex.Index)
+	txn, err := GetTransactionByBlockAndIndex(r, blockNumIndex.Number, blockNumIndex.Index)
+	if errors.Is(err, indexed.ErrIndexOutOfBounds) {
+		return nil, db.ErrKeyNotFound
+	}
+	return txn, err
 }
 
 // GetReceiptsByBlockNumber returns all receipts in a given block
