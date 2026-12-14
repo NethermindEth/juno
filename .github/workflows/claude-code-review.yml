@@ -19,13 +19,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   review:
-    # Skip drafts, forks, and bots not on the allowlist.
-    # Keep the list in sync with allowed_bots below.
+    # Skip drafts, forks and bots.
     if: |
       github.event.pull_request.draft == false &&
-      (github.event.pull_request.user.type != 'Bot' ||
-       contains(fromJSON('["infrmtcs-agent[bot]"]'), github.event.pull_request.user.login)) &&
-      github.event.pull_request.head.repo.fork == false
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -78,7 +76,6 @@ jobs:
           # ANTHROPIC_API_KEY, and LiteLLM accepts it as the x-api-key header.
           anthropic_api_key: ${{ env.LITELLM_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          allowed_bots: "infrmtcs-agent[bot]"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
