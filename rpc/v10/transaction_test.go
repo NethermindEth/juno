@@ -15,16 +15,20 @@ import (
 
 	"github.com/NethermindEth/juno/adapters/adaptfeeder/adaptfeedertest"
 	"github.com/NethermindEth/juno/adapters/sn2core"
+	"github.com/NethermindEth/juno/blockchain"
 	"github.com/NethermindEth/juno/blockchain/networks"
 	"github.com/NethermindEth/juno/clients/feeder"
 	"github.com/NethermindEth/juno/clients/gateway"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/indexed"
 	"github.com/NethermindEth/juno/core/pending"
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/feed"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mocks"
+	"github.com/NethermindEth/juno/pruner"
+	"github.com/NethermindEth/juno/pruner/testutils"
 	"github.com/NethermindEth/juno/rpc/rpccore"
 	rpc "github.com/NethermindEth/juno/rpc/v10"
 	"github.com/NethermindEth/juno/starknet"
@@ -740,6 +744,80 @@ func TestTransactionByBlockIDAndIndex_PreConfirmedMultiBlockChain(t *testing.T) 
 	require.Equal(t, expected, got)
 }
 
+func TestTransactionByBlockIdAndIndexStoredBlockData(t *testing.T) {
+	database := testutils.NewPebbleTestDB(t)
+	const prunedBlockNumber uint64 = 1
+	testutils.StoreBlock(t, database, prunedBlockNumber)
+	testutils.WithBatch(t, database, func(batch db.Batch) error {
+		return pruner.PruneBlockDataUpto(batch, prunedBlockNumber+1)
+	})
+
+	const emptyBlockNumber uint64 = 2
+	emptyHeader := &core.Header{Number: emptyBlockNumber, Hash: felt.NewRandom[felt.Felt]()}
+	require.NoError(t, core.WriteBlockHeader(database, emptyHeader))
+	require.NoError(t, core.WriteTransactionsAndReceipts(database, emptyBlockNumber, nil, nil))
+
+	const corruptBlockNumber uint64 = 3
+	corruptData := []byte{0xff}
+	require.NoError(t,
+		core.BlockTransactionsBucket.RawValue().Put(database, corruptBlockNumber, &corruptData),
+	)
+
+	chain := blockchain.New(database, &networks.Mainnet)
+	_, err := chain.BlockHeaderByNumber(prunedBlockNumber)
+	require.NoError(t, err)
+	handler := rpc.New(chain, nil, nil, nil)
+
+	for _, tc := range []struct {
+		name        string
+		blockNumber uint64
+		want        *jsonrpc.Error
+	}{
+		{"missing block", 4, rpccore.ErrBlockNotFound},
+		{"pruned block with retained header", prunedBlockNumber, rpccore.ErrBlockNotFound},
+		{"retained empty block", emptyBlockNumber, rpccore.ErrInvalidTxIndex},
+		{"invalid stored data", corruptBlockNumber, rpccore.ErrInternal},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			blockID := rpc.BlockIDFromNumber(tc.blockNumber)
+			txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, 0, rpc.ResponseFlags{})
+			assert.Empty(t, txn)
+			require.NotNil(t, rpcErr)
+			assert.Equal(t, tc.want.Code, rpcErr.Code)
+		})
+	}
+}
+
+func TestTransactionHashLookupsWithOutOfRangeIndex(t *testing.T) {
+	database := testutils.NewPebbleTestDB(t)
+	block := testutils.StoreBlock(t, database, 1)
+	require.NotEmpty(t, block.TxHashes)
+	hash := block.TxHashes[0]
+	location := db.BlockNumIndexKey{
+		Number: block.Header.Number,
+		Index:  block.Header.TransactionCount,
+	}
+	require.NoError(t,
+		core.TransactionBlockNumbersAndIndicesByHashBucket.Put(database, hash, &location),
+	)
+
+	syncReader := mocks.NewMockSyncReader(gomock.NewController(t))
+	syncReader.EXPECT().ReadPreConfirmedChain().
+		Return(preconfirmed.ChainReader{}, db.ErrKeyNotFound).Times(3)
+	syncReader.EXPECT().RequestPreConfirmedChain().
+		Return(preconfirmed.ChainReader{}, db.ErrKeyNotFound).Times(3)
+	handler := rpc.New(blockchain.New(database, &networks.Mainnet), syncReader, nil, nil)
+
+	_, rpcErr := handler.TransactionByHash(hash, rpc.ResponseFlags{})
+	require.Equal(t, rpccore.ErrTxnHashNotFound, rpcErr)
+
+	_, rpcErr = handler.TransactionReceiptByHash(hash)
+	require.Equal(t, rpccore.ErrTxnHashNotFound, rpcErr)
+
+	_, rpcErr = handler.TransactionStatus(t.Context(), hash)
+	require.Equal(t, rpccore.ErrTxnHashNotFound, rpcErr)
+}
+
 func TestTransactionByBlockIdAndIndex(t *testing.T) {
 	mockCtrl := gomock.NewController(t)
 	t.Cleanup(mockCtrl.Finish)
@@ -780,12 +858,10 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 		blockID := rpc.BlockIDFromNumber(rand.Uint64())
 		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, rand.Int(), rpc.ResponseFlags{})
 		assert.Empty(t, txn)
-		assert.Equal(t, rpccore.ErrInvalidTxIndex, rpcErr)
+		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
 	})
 
 	t.Run("negative index", func(t *testing.T) {
-		mockReader.EXPECT().Height().Return(uint64(0), errors.New("negative index"))
-
 		blockID := rpc.BlockIDLatest()
 		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, -1, rpc.ResponseFlags{})
 		assert.Empty(t, txn)
@@ -794,6 +870,9 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 
 	t.Run("invalid index", func(t *testing.T) {
 		mockReader.EXPECT().Height().Return(latestBlockNumber, nil)
+		mockReader.EXPECT().TransactionByBlockNumberAndIndex(
+			latestBlockNumber, uint64(len(latestBlock.Transactions)),
+		).Return(nil, indexed.ErrIndexOutOfBounds)
 
 		blockID := rpc.BlockIDLatest()
 		txn, rpcErr := handler.TransactionByBlockIDAndIndex(
@@ -802,12 +881,13 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 			rpc.ResponseFlags{},
 		)
 		assert.Empty(t, txn)
-		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
+		assert.Equal(t, rpccore.ErrInvalidTxIndex, rpcErr)
 	})
 
 	t.Run("blockID - latest", func(t *testing.T) {
 		index := rand.Intn(int(latestBlock.TransactionCount))
 
+		mockReader.EXPECT().Height().Return(latestBlockNumber, nil)
 		mockReader.EXPECT().TransactionByBlockNumberAndIndex(latestBlockNumber,
 			uint64(index)).DoAndReturn(func(number, index uint64) (core.Transaction, error) {
 			return latestBlock.Transactions[index], nil

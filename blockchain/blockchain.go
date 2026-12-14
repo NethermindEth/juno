@@ -9,6 +9,7 @@ import (
 	"github.com/NethermindEth/juno/blockchain/statebackend"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/indexed"
 	"github.com/NethermindEth/juno/core/pending"
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/feed"
@@ -303,7 +304,8 @@ func (b *Blockchain) L1HandlerTxnHash(msgHash *eth.Hash) (felt.TransactionHash, 
 	return core.GetL1HandlerTxnHashByMsgHash(b.database, msgHash.Bytes())
 }
 
-// TransactionByBlockNumberAndIndex gets the transaction for a given block number and index.
+// TransactionByBlockNumberAndIndex returns db.ErrKeyNotFound if the block's transaction
+// data is missing and indexed.ErrIndexOutOfBounds if the index is outside that data.
 func (b *Blockchain) TransactionByBlockNumberAndIndex(blockNumber, index uint64) (core.Transaction, error) {
 	b.listener.OnRead("TransactionByBlockNumberAndIndex")
 	return core.GetTransactionByBlockAndIndex(b.database, blockNumber, index)
@@ -354,6 +356,9 @@ func (b *Blockchain) Receipt(
 		bnIndex.Number,
 		bnIndex.Index,
 	)
+	if errors.Is(err, indexed.ErrIndexOutOfBounds) {
+		err = db.ErrKeyNotFound
+	}
 	if err != nil {
 		return nil, nil, 0, fmt.Errorf(
 			"reading receipt at block number %d and index %d: %w",

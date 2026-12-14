@@ -1,12 +1,15 @@
 package indexed
 
 import (
+	"errors"
 	"fmt"
 	"iter"
 
-	"github.com/NethermindEth/juno/db"
 	dbvalue "github.com/NethermindEth/juno/db/typed/value"
 )
+
+// ErrIndexOutOfBounds reports that the requested index is outside the slice.
+var ErrIndexOutOfBounds = errors.New("index out of bounds")
 
 // Items are stored contiguously in a data slice, with an indexes slice marking each
 // item’s start offset. The data is encoded using CBOR and deserialized into type T
@@ -40,7 +43,7 @@ func (l LazySlice[T]) getInto(index int, value *T) error {
 
 func (l LazySlice[T]) Get(index int) (T, error) {
 	if index < 0 || index >= len(l.indexes) {
-		return *new(T), db.ErrKeyNotFound
+		return *new(T), ErrIndexOutOfBounds
 	}
 	var value T
 	err := l.getInto(index, &value)
