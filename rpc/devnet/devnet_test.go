@@ -5,8 +5,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/NethermindEth/juno/blockchain/networks"
-	"github.com/NethermindEth/juno/core/crypto"
 	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/rpc/devnet"
 	"github.com/stretchr/testify/assert"
@@ -15,44 +13,12 @@ import (
 
 const version = devnet.Version0_10
 
-var strk = networks.DefaultFeeTokenAddresses.StrkL2TokenAddress
-
-func strkBalance(t *testing.T, node *devnet.Node, owner *felt.Address) felt.Felt {
-	t.Helper()
-	balanceOf := crypto.StarknetKeccak([]byte("balanceOf"))
-	var balance []felt.Felt
-	node.MustCall(t, "starknet_call", fmt.Sprintf(
-		`{"request":{"contract_address":%q,"entry_point_selector":%q,"calldata":[%q]},`+
-			`"block_id":"latest"}`,
-		strk.String(), balanceOf.String(), owner.String(),
-	), &balance)
-	require.Len(t, balance, 2) // u256: low, high
-	require.True(t, balance[1].IsZero(), "every devnet balance is below 2^128")
-	return balance[0]
-}
-
 func classHashAt(t *testing.T, node *devnet.Node, address *felt.Address) felt.ClassHash {
 	t.Helper()
 	var classHash felt.ClassHash
 	node.MustCall(t, "starknet_getClassHashAt",
 		fmt.Sprintf(`{"block_id":"latest","contract_address":%q}`, address.String()), &classHash)
 	return classHash
-}
-
-func mustSucceed(t *testing.T, node *devnet.Node, hash *felt.TransactionHash) felt.Felt {
-	t.Helper()
-	var receipt struct {
-		ExecutionStatus string `json:"execution_status"`
-		ActualFee       struct {
-			Amount felt.Felt `json:"amount"`
-			Unit   string    `json:"unit"`
-		} `json:"actual_fee"`
-	}
-	node.MustCall(t, "starknet_getTransactionReceipt",
-		fmt.Sprintf(`{"transaction_hash":%q}`, hash.String()), &receipt)
-	require.Equal(t, "SUCCEEDED", receipt.ExecutionStatus)
-	require.Equal(t, "FRI", receipt.ActualFee.Unit)
-	return receipt.ActualFee.Amount
 }
 
 type blockHeader struct {
@@ -89,9 +55,9 @@ func TestNew(t *testing.T) {
 
 	// genesis_prefund_accounts.json mints this amount of STRK to 0x101, and no STRK to 0x102.
 	funded := node.Account(t, "0x101")
-	fundedBalance := strkBalance(t, node.Node, &funded.Address)
+	fundedBalance := node.STRKBalance(t, `"latest"`, &funded.Address)
 	assert.Equal(t, "0x66bc75e2d63100000", fundedBalance.String())
-	unfundedBalance := strkBalance(t, node.Node, &node.Account(t, "0x102").Address)
+	unfundedBalance := node.STRKBalance(t, `"latest"`, &node.Account(t, "0x102").Address)
 	assert.True(t, unfundedBalance.IsZero())
 
 	assert.Equal(t, devnet.AccountClassHash, classHashAt(t, node.Node, &funded.Address))
@@ -120,7 +86,7 @@ func TestNewServesTheVersion(t *testing.T) {
 			transfer := node.Account(t, "0x101").InvokeV3(t, 0, devnet.TransferSTRK(&recipient, 1000))
 			node.Submit(t, transfer)
 			node.MakeBlock(t)
-			mustSucceed(t, node.Node, &transfer.Hash)
+			node.ActualFee(t, &transfer.Hash)
 		})
 	}
 }
@@ -134,8 +100,8 @@ func TestMakeBlock(t *testing.T) {
 		sender := node.Account(t, "0x101")
 		recipient := felt.FromUint64[felt.Address](0x105)
 		amount := felt.FromUint64[felt.Felt](1000)
-		senderBefore := strkBalance(t, node.Node, &sender.Address)
-		sequencerBefore := strkBalance(t, node.Node, &devnet.SequencerAddress)
+		senderBefore := node.STRKBalance(t, `"latest"`, &sender.Address)
+		sequencerBefore := node.STRKBalance(t, `"latest"`, &devnet.SequencerAddress)
 
 		transfer := sender.InvokeV3(t, 0, devnet.TransferSTRK(&recipient, amount.Uint64()))
 		node.Submit(t, transfer)
@@ -143,13 +109,13 @@ func TestMakeBlock(t *testing.T) {
 		assert.Equal(t, uint64(2), header.Number)
 		assert.Equal(t, uint64(1), header.TransactionCount)
 
-		fee := mustSucceed(t, node.Node, &transfer.Hash)
+		fee := node.ActualFee(t, &transfer.Hash)
 		assert.False(t, fee.IsZero())
-		senderAfter := strkBalance(t, node.Node, &sender.Address)
+		senderAfter := node.STRKBalance(t, `"latest"`, &sender.Address)
 		spent := new(felt.Felt).Sub(&senderBefore, &senderAfter)
 		assert.Equal(t, new(felt.Felt).Add(&amount, &fee), spent)
-		assert.Equal(t, amount, strkBalance(t, node.Node, &recipient))
-		sequencerAfter := strkBalance(t, node.Node, &devnet.SequencerAddress)
+		assert.Equal(t, amount, node.STRKBalance(t, `"latest"`, &recipient))
+		sequencerAfter := node.STRKBalance(t, `"latest"`, &devnet.SequencerAddress)
 		assert.Equal(t, &fee, new(felt.Felt).Sub(&sequencerAfter, &sequencerBefore))
 
 		var nonce felt.Felt
@@ -169,7 +135,7 @@ func TestMakeBlock(t *testing.T) {
 		deploy := account.DeployAccountV3(t)
 		node.Submit(t, deploy)
 		node.MakeBlock(t)
-		mustSucceed(t, node.Node, &deploy.Hash)
+		node.ActualFee(t, &deploy.Hash)
 		assert.Equal(t, devnet.AccountClassHash, classHashAt(t, node.Node, &account.Address))
 	})
 
@@ -184,7 +150,7 @@ func TestMakeBlock(t *testing.T) {
 
 		assert.Equal(t, uint64(2), getBlock(t, first.Node, `"latest"`).BlockNumber)
 		assert.Equal(t, uint64(1), getBlock(t, second.Node, `"latest"`).BlockNumber)
-		secondBalance := strkBalance(t, second.Node, &recipient)
+		secondBalance := second.STRKBalance(t, `"latest"`, &recipient)
 		assert.True(t, secondBalance.IsZero())
 	})
 }

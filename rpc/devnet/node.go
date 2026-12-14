@@ -1,17 +1,21 @@
 // Package devnet starts in-process Juno nodes for RPC tests. A node has a real chain, the real
-// VM and the JSON-RPC server of one RPC version, set up as the juno command does.
+// VM and the JSON-RPC server of one RPC version, set up as the juno command does. The package
+// also has helpers that read and check the RPC responses.
 package devnet
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 
 	"github.com/NethermindEth/juno/blockchain"
 	"github.com/NethermindEth/juno/blockchain/networks"
+	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/node"
@@ -140,4 +144,58 @@ func (n *Node) MustCall(t testing.TB, method, params string, result any) {
 	response := n.Call(t, method, params)
 	require.Empty(t, response.Error, "%s %s", method, params)
 	require.NoError(t, json.Unmarshal(response.Result, result))
+}
+
+// CallParams returns the starknet_call params that call the function of the contract at the
+// block.
+func CallParams(contract *felt.Address, function, blockID string, calldata ...string) string {
+	quoted := make([]string, len(calldata))
+	for i := range calldata {
+		quoted[i] = strconv.Quote(calldata[i])
+	}
+	selector := Selector(function)
+	return fmt.Sprintf(
+		`{"request":{"contract_address":%q,"entry_point_selector":%q,"calldata":[%s]},`+
+			`"block_id":%s}`,
+		contract.String(), selector.String(), strings.Join(quoted, ","), blockID,
+	)
+}
+
+// STRKBalance returns the STRK balance of the owner at the block.
+func (n *Node) STRKBalance(t testing.TB, blockID string, owner *felt.Address) felt.Felt {
+	t.Helper()
+	params := CallParams(&STRKAddress, "balanceOf", blockID, owner.String())
+	var balance []felt.Felt
+	n.MustCall(t, "starknet_call", params, &balance)
+	require.Len(t, balance, 2) // u256: low, high
+	require.True(t, balance[1].IsZero(), "every devnet balance is below 2^128")
+	return balance[0]
+}
+
+// ActualFee returns the fee of the transaction. The transaction must have succeeded.
+func (n *Node) ActualFee(t testing.TB, hash *felt.TransactionHash) felt.Felt {
+	t.Helper()
+	var receipt struct {
+		ExecutionStatus string `json:"execution_status"`
+		ActualFee       struct {
+			Amount felt.Felt `json:"amount"`
+			Unit   string    `json:"unit"`
+		} `json:"actual_fee"`
+	}
+	params := fmt.Sprintf(`{"transaction_hash":%q}`, hash.String())
+	n.MustCall(t, "starknet_getTransactionReceipt", params, &receipt)
+	require.Equal(t, "SUCCEEDED", receipt.ExecutionStatus)
+	require.Equal(t, "FRI", receipt.ActualFee.Unit)
+	return receipt.ActualFee.Amount
+}
+
+// BlockHash returns the hash of the block with the number.
+func (n *Node) BlockHash(t testing.TB, number uint64) string {
+	t.Helper()
+	var block struct {
+		BlockHash string `json:"block_hash"`
+	}
+	params := fmt.Sprintf(`{"block_id":{"block_number":%d}}`, number)
+	n.MustCall(t, "starknet_getBlockWithTxHashes", params, &block)
+	return block.BlockHash
 }

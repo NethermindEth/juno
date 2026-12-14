@@ -37,6 +37,8 @@ const (
 var (
 	// SequencerAddress is the address of the devnet sequencer, which gets the transaction fees.
 	SequencerAddress = felt.FromUint64[felt.Address](sequencerAddress)
+	// STRKAddress is the address of the STRK fee token.
+	STRKAddress = networks.DefaultFeeTokenAddresses.StrkL2TokenAddress
 	// L1HandlerAddress is the address of a devnet contract with the L1 handler
 	// deposit(from_address, user, amount).
 	L1HandlerAddress = felt.FromUint64[felt.Address](l1HandlerAddress)

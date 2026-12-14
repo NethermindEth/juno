@@ -3,6 +3,7 @@ package devnet
 import (
 	"crypto/rand"
 	"encoding/json"
+	"maps"
 	"math/big"
 	"testing"
 
@@ -96,6 +97,11 @@ func (a *Account) sign(t testing.TB, hash *felt.TransactionHash) []string {
 	return []string{r.String(), s.String()}
 }
 
+// Selector returns the entry point selector of the function.
+func Selector(function string) felt.Felt {
+	return crypto.StarknetKeccak([]byte(function))
+}
+
 // Invocation is one call that the __execute__ entry point of an account makes.
 type Invocation struct {
 	To       felt.Address
@@ -106,8 +112,8 @@ type Invocation struct {
 // TransferSTRK returns the invocation that sends the amount of STRK, in FRI, to the address.
 func TransferSTRK(to *felt.Address, amount uint64) Invocation {
 	return Invocation{
-		To:       networks.DefaultFeeTokenAddresses.StrkL2TokenAddress,
-		Selector: crypto.StarknetKeccak([]byte("transfer")),
+		To:       STRKAddress,
+		Selector: Selector("transfer"),
 		Calldata: []felt.Felt{felt.Felt(*to), felt.FromUint64[felt.Felt](amount), {}},
 	}
 }
@@ -125,6 +131,21 @@ func (tx Transaction) String() string {
 		panic(err) // the fields hold only strings, slices and maps
 	}
 	return string(data)
+}
+
+// With returns a copy of the transaction with the field set to the value. The copy keeps the
+// hash, which is wrong if the field is part of the hash.
+func (tx Transaction) With(field string, value any) Transaction {
+	fields := maps.Clone(tx.fields)
+	fields[field] = value
+	return Transaction{Hash: tx.Hash, fields: fields}
+}
+
+// Without returns a copy of the transaction without the field. The copy keeps the hash.
+func (tx Transaction) Without(field string) Transaction {
+	fields := maps.Clone(tx.fields)
+	delete(fields, field)
+	return Transaction{Hash: tx.Hash, fields: fields}
 }
 
 func resourceBounds() map[core.Resource]core.ResourceBounds {
