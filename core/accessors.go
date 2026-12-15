@@ -1,11 +1,14 @@
 package core
 
 import (
+	"errors"
 	"fmt"
 	"iter"
 
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/indexed"
 	"github.com/NethermindEth/juno/db"
+	"github.com/NethermindEth/juno/db/typed/value"
 	"github.com/NethermindEth/juno/utils/cbor"
 )
 
@@ -109,7 +112,7 @@ func GetGlobalStateRootByBlockNumber(
 ) (*felt.StateRootHash, error) {
 	var header headerGlobalStateRootProjection
 	err := r.Get(db.BlockHeaderByNumberKey(blockNum), func(data []byte) error {
-		return cbor.Unmarshal(data, &header)
+		return value.UnmarshalWithFallback(data, &header)
 	})
 	if err != nil {
 		return nil, err
@@ -125,7 +128,7 @@ func GetGlobalStateRootByBlockNumber(
 func GetBlockHeaderHashByNumber(r db.KeyValueReader, blockNum uint64) (*felt.Felt, error) {
 	var header headerHashProjection
 	err := r.Get(db.BlockHeaderByNumberKey(blockNum), func(data []byte) error {
-		return cbor.Unmarshal(data, &header)
+		return value.UnmarshalWithFallback(data, &header)
 	})
 	if err != nil {
 		return nil, err
@@ -141,7 +144,7 @@ func GetBlockHeaderHashByNumber(r db.KeyValueReader, blockNum uint64) (*felt.Fel
 func GetBlockTransactionCountByNumber(r db.KeyValueReader, blockNum uint64) (uint64, error) {
 	var header headerTransactionCountProjection
 	err := r.Get(db.BlockHeaderByNumberKey(blockNum), func(data []byte) error {
-		return cbor.Unmarshal(data, &header)
+		return value.UnmarshalWithFallback(data, &header)
 	})
 	if err != nil {
 		return 0, err
@@ -152,7 +155,7 @@ func GetBlockTransactionCountByNumber(r db.KeyValueReader, blockNum uint64) (uin
 func GetBlockHeaderTimestampByNumber(r db.KeyValueReader, blockNum uint64) (uint64, error) {
 	var header headerTimestampProjection
 	err := r.Get(db.BlockHeaderByNumberKey(blockNum), func(data []byte) error {
-		return cbor.Unmarshal(data, &header)
+		return value.UnmarshalWithFallback(data, &header)
 	})
 	if err != nil {
 		return 0, err
@@ -169,7 +172,7 @@ func GetBlockHeaderHashAndStateRootByNumber(
 ) (hash *felt.Felt, stateRoot *felt.StateRootHash, err error) {
 	var header headerHashAndStateRootProjection
 	err = r.Get(db.BlockHeaderByNumberKey(blockNum), func(data []byte) error {
-		return cbor.Unmarshal(data, &header)
+		return value.UnmarshalWithFallback(data, &header)
 	})
 	if err != nil {
 		return nil, nil, err
@@ -227,7 +230,8 @@ func GetTransactionsByBlockNumberIter(
 	return blockTransactions.Transactions().Iter()
 }
 
-// GetTransactionByBlockAndIndex returns a transaction by block number and index
+// GetTransactionByBlockAndIndex returns db.ErrKeyNotFound if the block's transaction
+// data is missing and indexed.ErrIndexOutOfBounds if the index is outside that data.
 func GetTransactionByBlockAndIndex(
 	r db.KeyValueReader,
 	blockNumber uint64,
@@ -246,7 +250,11 @@ func GetTransactionByHash(
 		return nil, err
 	}
 
-	return GetTransactionByBlockAndIndex(r, blockNumIndex.Number, blockNumIndex.Index)
+	txn, err := GetTransactionByBlockAndIndex(r, blockNumIndex.Number, blockNumIndex.Index)
+	if errors.Is(err, indexed.ErrIndexOutOfBounds) {
+		return nil, db.ErrKeyNotFound
+	}
+	return txn, err
 }
 
 // GetReceiptsByBlockNumber returns all receipts in a given block

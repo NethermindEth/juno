@@ -9,6 +9,7 @@ import (
 	"github.com/NethermindEth/juno/clients/feeder"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/indexed"
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/db/memory"
 	"github.com/NethermindEth/juno/utils/cbor"
@@ -131,9 +132,8 @@ func TestGetTransactionByBlockAndIndex(t *testing.T) {
 			assert.Equal(t, expectedTx, tx)
 		}
 
-		// one past the last index should return ErrKeyNotFound
 		_, err := core.GetTransactionByBlockAndIndex(memDB, block.Number, uint64(len(block.Transactions)))
-		require.ErrorIs(t, err, db.ErrKeyNotFound)
+		require.ErrorIs(t, err, indexed.ErrIndexOutOfBounds)
 	})
 
 	t.Run("non-existent block", func(t *testing.T) {
@@ -195,9 +195,8 @@ func TestGetReceiptByBlockAndIndex(t *testing.T) {
 			assert.Equal(t, expectedReceipt, receipt)
 		}
 
-		// one past the last index should return ErrKeyNotFound
 		_, err := core.GetReceiptByBlockAndIndex(memDB, block.Number, uint64(len(block.Receipts)))
-		require.ErrorIs(t, err, db.ErrKeyNotFound)
+		require.ErrorIs(t, err, indexed.ErrIndexOutOfBounds)
 	})
 
 	t.Run("non-existent block", func(t *testing.T) {
@@ -238,11 +237,10 @@ func TestGetTransactionAndReceiptByBlockAndIndex(t *testing.T) {
 			assert.Equal(t, 1, counter.gets)
 		}
 
-		// one past the last index should return ErrKeyNotFound
 		_, _, err := core.GetTransactionAndReceiptByBlockAndIndex(
 			memDB, block.Number, uint64(len(block.Transactions)),
 		)
-		require.ErrorIs(t, err, db.ErrKeyNotFound)
+		require.ErrorIs(t, err, indexed.ErrIndexOutOfBounds)
 	})
 
 	t.Run("non-existent block", func(t *testing.T) {
@@ -309,13 +307,12 @@ func TestGetTransactionExecutionStatusByBlockAndIndex(t *testing.T) {
 
 	t.Run("non-existent index", func(t *testing.T) {
 		t.Parallel()
-		// one past the last index should return ErrKeyNotFound
 		_, err := core.GetTransactionExecutionStatusByBlockAndIndex(
 			memDB,
 			block.Number,
 			uint64(len(block.Receipts)),
 		)
-		require.ErrorIs(t, err, db.ErrKeyNotFound)
+		require.ErrorIs(t, err, indexed.ErrIndexOutOfBounds)
 	})
 
 	// The fixture block only carries SUCCEEDED receipts, so seed a reverted one with

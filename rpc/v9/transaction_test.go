@@ -18,6 +18,7 @@ import (
 	"github.com/NethermindEth/juno/clients/gateway"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/indexed"
 	"github.com/NethermindEth/juno/core/pending"
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/feed"
@@ -682,12 +683,10 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 		blockID := blockIDNumber(t, rand.Uint64())
 		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, rand.Int())
 		assert.Empty(t, txn)
-		assert.Equal(t, rpccore.ErrInvalidTxIndex, rpcErr)
+		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
 	})
 
 	t.Run("negative index", func(t *testing.T) {
-		mockReader.EXPECT().Height().Return(uint64(0), errors.New("negative index"))
-
 		blockID := blockIDLatest(t)
 		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, -1)
 		assert.Empty(t, txn)
@@ -696,16 +695,20 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 
 	t.Run("invalid index", func(t *testing.T) {
 		mockReader.EXPECT().Height().Return(latestBlockNumber, nil)
+		mockReader.EXPECT().TransactionByBlockNumberAndIndex(
+			latestBlockNumber, uint64(len(latestBlock.Transactions)),
+		).Return(nil, indexed.ErrIndexOutOfBounds)
 
 		blockID := blockIDLatest(t)
 		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, len(latestBlock.Transactions))
 		assert.Empty(t, txn)
-		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
+		assert.Equal(t, rpccore.ErrInvalidTxIndex, rpcErr)
 	})
 
 	t.Run("blockID - latest", func(t *testing.T) {
 		index := rand.Intn(int(latestBlock.TransactionCount))
 
+		mockReader.EXPECT().Height().Return(latestBlockNumber, nil)
 		mockReader.EXPECT().TransactionByBlockNumberAndIndex(latestBlockNumber,
 			uint64(index)).DoAndReturn(func(number, index uint64) (core.Transaction, error) {
 			return latestBlock.Transactions[index], nil

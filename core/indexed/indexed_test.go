@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/NethermindEth/juno/core/indexed"
-	"github.com/NethermindEth/juno/db"
 	"github.com/stretchr/testify/require"
 )
 
@@ -86,11 +85,11 @@ func assertLazySlice[T any](t *testing.T, expected []T, lazySlice indexed.LazySl
 	t.Run("Get out of range", func(t *testing.T) {
 		_, err := lazySlice.Get(len(expected))
 		require.Error(t, err)
-		require.Equal(t, db.ErrKeyNotFound, err)
+		require.ErrorIs(t, err, indexed.ErrIndexOutOfBounds)
 
 		_, err = lazySlice.Get(-1)
 		require.Error(t, err)
-		require.Equal(t, db.ErrKeyNotFound, err)
+		require.ErrorIs(t, err, indexed.ErrIndexOutOfBounds)
 	})
 
 	t.Run("All", func(t *testing.T) {

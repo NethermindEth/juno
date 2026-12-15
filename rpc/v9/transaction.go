@@ -16,6 +16,7 @@ import (
 	"github.com/NethermindEth/juno/clients/gateway"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/indexed"
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mempool"
@@ -636,11 +637,16 @@ func (h *Handler) TransactionByBlockIDAndIndex(
 	}
 
 	txn, err := h.bcReader.TransactionByBlockNumberAndIndex(blockNumber, uint64(txIndex))
-	if err != nil {
+	switch {
+	case err == nil:
+		return AdaptTransaction(txn), nil
+	case errors.Is(err, db.ErrKeyNotFound):
+		return Transaction{}, rpccore.ErrBlockNotFound
+	case errors.Is(err, indexed.ErrIndexOutOfBounds):
 		return Transaction{}, rpccore.ErrInvalidTxIndex
+	default:
+		return Transaction{}, rpccore.ErrInternal.CloneWithData(err.Error())
 	}
-
-	return AdaptTransaction(txn), nil
 }
 
 // preConfirmedTransactionReceipt searches for a transaction receipt in the pre_confirmed chain.
@@ -716,7 +722,7 @@ func (h *Handler) getFinalisedTransactionReceipt(
 		blockNumber, idx,
 	)
 	if err != nil {
-		if !errors.Is(err, db.ErrKeyNotFound) {
+		if !errors.Is(err, db.ErrKeyNotFound) && !errors.Is(err, indexed.ErrIndexOutOfBounds) {
 			return TransactionReceiptWithBlockInfo{}, rpccore.ErrInternal.CloneWithData(err)
 		}
 		return TransactionReceiptWithBlockInfo{}, rpccore.ErrTxnHashNotFound
@@ -982,7 +988,7 @@ func (h *Handler) finalisedTransactionStatus(
 		index,
 	)
 	if err != nil {
-		if !errors.Is(err, db.ErrKeyNotFound) {
+		if !errors.Is(err, db.ErrKeyNotFound) && !errors.Is(err, indexed.ErrIndexOutOfBounds) {
 			return TransactionStatus{}, rpccore.ErrInternal.CloneWithData(err)
 		}
 		return TransactionStatus{}, rpccore.ErrTxnHashNotFound

@@ -1,17 +1,22 @@
 package feeder_test
 
 import (
+	"context"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/NethermindEth/juno/blockchain/networks"
 	"github.com/NethermindEth/juno/clients/feeder"
+	"github.com/NethermindEth/juno/clients/transport"
 	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/starknet"
 	"github.com/stretchr/testify/assert"
@@ -1394,4 +1399,191 @@ func TestClientConcurrentRequests(t *testing.T) {
 
 	wg.Wait()
 	assert.Equal(t, initialDefaultTimeout, http.DefaultClient.Timeout)
+}
+
+// Unlike a socket read, a pipe read is durably blocking,
+// so synctest can advance time while the client waits.
+type pipeListener struct {
+	conns  chan net.Conn
+	closed chan struct{}
+	once   sync.Once
+}
+
+func (l *pipeListener) Accept() (net.Conn, error) {
+	select {
+	case c := <-l.conns:
+		return c, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l *pipeListener) Close() error {
+	l.once.Do(func() { close(l.closed) })
+	return nil
+}
+
+func (l *pipeListener) Addr() net.Addr {
+	return &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: 80}
+}
+
+func (l *pipeListener) DialContext(ctx context.Context, _, _ string) (net.Conn, error) {
+	client, server := net.Pipe()
+	select {
+	case l.conns <- server:
+		return client, nil
+	case <-l.closed:
+		return nil, net.ErrClosed
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+}
+
+type fakeGateway struct {
+	status   atomic.Int32
+	hang     atomic.Bool
+	requests atomic.Int32
+	mu       sync.Mutex
+	waits    []time.Duration
+}
+
+func (g *fakeGateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	g.requests.Add(1)
+	if !g.hang.Load() {
+		w.WriteHeader(int(g.status.Load()))
+		return
+	}
+	start := time.Now()
+	<-r.Context().Done()
+	g.mu.Lock()
+	g.waits = append(g.waits, time.Since(start))
+	g.mu.Unlock()
+}
+
+// The client returns before the handler records its wait.
+func (g *fakeGateway) waited() []time.Duration {
+	synctest.Wait()
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return slices.Clone(g.waits)
+}
+
+func newFakeGateway(t *testing.T, maxRetries int) (*fakeGateway, *feeder.Client) {
+	t.Helper()
+	gateway := &fakeGateway{}
+	listener := &pipeListener{conns: make(chan net.Conn), closed: make(chan struct{})}
+	srv := httptest.NewUnstartedServer(gateway)
+	require.NoError(t, srv.Listener.Close())
+	srv.Listener = listener
+	srv.Start()
+
+	tr := transport.New()
+	tr.Proxy = nil
+	tr.DialContext = listener.DialContext
+	t.Cleanup(func() {
+		tr.CloseIdleConnections()
+		srv.Close()
+	})
+
+	feederURL, err := url.Parse(srv.URL)
+	require.NoError(t, err)
+	client := feeder.NewClient(
+		feederURL,
+		feeder.WithHTTPClient(&http.Client{Transport: tr}),
+		feeder.WithTimeouts([]time.Duration{5 * time.Second}, false),
+		feeder.WithMaxRetries(maxRetries),
+	)
+	return gateway, client
+}
+
+func TestGatewayTimeoutGrowsOnlyWhenAttemptsTimeOut(t *testing.T) {
+	t.Run("each attempt that times out waits longer", func(t *testing.T) {
+		synctest.Test(t, func(t *testing.T) {
+			gateway, client := newFakeGateway(t, 3)
+			gateway.hang.Store(true)
+
+			_, err := client.Block(t.Context(), "1")
+			require.Error(t, err)
+			assert.Equal(t,
+				[]time.Duration{5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second},
+				gateway.waited(),
+			)
+		})
+	})
+
+	for _, status := range []int{
+		http.StatusInternalServerError,
+		http.StatusBadGateway,
+		http.StatusServiceUnavailable,
+		http.StatusGatewayTimeout,
+	} {
+		t.Run(http.StatusText(status)+" does not make the next attempt wait longer", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const maxRetries = 3
+				gateway, client := newFakeGateway(t, maxRetries)
+				gateway.status.Store(int32(status))
+
+				// Concurrent callers share the timeout, as the sync workers and pollers do.
+				var wg sync.WaitGroup
+				for range 3 {
+					wg.Go(func() {
+						_, err := client.Block(t.Context(), "1")
+						assert.EqualError(t, err, strconv.Itoa(status)+" "+http.StatusText(status))
+					})
+				}
+				wg.Wait()
+				require.Equal(t, int32(3*(maxRetries+1)), gateway.requests.Load())
+
+				gateway.hang.Store(true)
+				_, err := client.Block(t.Context(), "1")
+				require.Error(t, err)
+				assert.Equal(t, 5*time.Second, gateway.waited()[0])
+			})
+		})
+	}
+}
+
+func TestCallerGivingUpDoesNotRetryOrGrowGatewayTimeout(t *testing.T) {
+	tests := []struct {
+		name    string
+		ctx     func(t *testing.T) context.Context
+		wantErr error
+	}{
+		{
+			name: "cancelled",
+			ctx: func(t *testing.T) context.Context {
+				ctx, cancel := context.WithCancel(t.Context())
+				time.AfterFunc(time.Second, cancel)
+				return ctx
+			},
+			wantErr: context.Canceled,
+		},
+		{
+			name: "deadline shorter than the gateway timeout",
+			ctx: func(t *testing.T) context.Context {
+				ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+				t.Cleanup(cancel)
+				return ctx
+			},
+			wantErr: context.DeadlineExceeded,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				gateway, client := newFakeGateway(t, 3)
+				gateway.hang.Store(true)
+
+				_, err := client.Block(tt.ctx(t), "1")
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.Equal(t, int32(1), gateway.requests.Load(),
+					"a request the caller gave up on must not be retried")
+
+				_, err = client.Block(t.Context(), "1")
+				require.Error(t, err)
+				assert.Equal(t, []time.Duration{time.Second, 5 * time.Second}, gateway.waited()[:2])
+			})
+		})
+	}
 }

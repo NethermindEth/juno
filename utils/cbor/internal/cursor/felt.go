@@ -89,7 +89,7 @@ func isCompact(buf []byte) bool {
 	if len(buf) == 0 {
 		return false
 	}
-	major := buf[0] & majorMask
+	major := buf[0] & MajorMask
 	return major == MajorUint || major == majorBytes
 }
 
@@ -99,7 +99,7 @@ func (c *Cursor) limbsSlow(dst *[Limbs]uint64) error {
 		return c.compactLimbs(dst)
 	}
 	if c.valid() {
-		if head := c.buf[c.pos]; head&majorMask != majorArray {
+		if head := c.buf[c.pos]; head&MajorMask != majorArray {
 			return c.mismatch("a felt", head)
 		}
 	}

@@ -19,13 +19,11 @@ concurrency:
   cancel-in-progress: true
 jobs:
   review:
-    # Skip drafts, forks, and bots not on the allowlist.
-    # Keep the list in sync with allowed_bots below.
+    # Skip drafts, forks and bots.
     if: |
       github.event.pull_request.draft == false &&
-      (github.event.pull_request.user.type != 'Bot' ||
-       contains(fromJSON('["infrmtcs-agent[bot]"]'), github.event.pull_request.user.login)) &&
-      github.event.pull_request.head.repo.fork == false
+      github.event.pull_request.user.type != 'Bot' &&
+      github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 40
     steps:
@@ -50,7 +48,7 @@ jobs:
 
       # Exports the LiteLLM gateway virtual key into the job env as LITELLM_API_KEY.
       - name: Load gateway key from Infisical
-        uses: NethermindEth/github-workflows/get_infisical_secrets@c019847cfad6e01a8d910580fc8ca8872355753f # v5.1.2
+        uses: NethermindEth/github-workflows/get_infisical_secrets@ac05603195977b43df9e6826fe1fabc5d5c18d6c # v5.3.0
         with:
           identity-id: ${{ secrets.INFISICAL_IDENTITY_ID }}
           project-id: ${{ secrets.INFISICAL_PROJECT_ID }}
@@ -68,7 +66,7 @@ jobs:
 
       - name: Claude review
         id: claude
-        uses: anthropics/claude-code-action@aa8a7738e48bf30a40ee499ce818bef081c5ab5e # v1.0.257
+        uses: anthropics/claude-code-action@d305b0f28abc435c6c13fb5a49abec683fbfc74f # v1.0.296
         env:
           ANTHROPIC_BASE_URL: https://litellm.nethermind.dev # org LiteLLM gateway
           # Fail a stalled gateway request fast instead of after the 10 min default.
@@ -78,7 +76,6 @@ jobs:
           # ANTHROPIC_API_KEY, and LiteLLM accepts it as the x-api-key header.
           anthropic_api_key: ${{ env.LITELLM_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          allowed_bots: "infrmtcs-agent[bot]"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}

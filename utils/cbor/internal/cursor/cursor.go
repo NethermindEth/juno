@@ -18,8 +18,8 @@ import (
 )
 
 const (
-	// majorMask and infoMask split a head byte into major type and additional info.
-	majorMask = 0b1110_0000
+	// MajorMask and infoMask split a head byte into major type and additional info.
+	MajorMask = 0b1110_0000
 	infoMask  = 0b0001_1111
 )
 
@@ -102,7 +102,7 @@ func (c *Cursor) head() (major byte, argument uint64, err error) {
 	// The argument is small enough to live in the info bits.
 	if head := c.buf[c.pos]; head&infoMask < info1Byte {
 		c.pos++
-		return head & majorMask, uint64(head & infoMask), nil
+		return head & MajorMask, uint64(head & infoMask), nil
 	}
 	return c.headSlow()
 }
@@ -111,7 +111,7 @@ func (c *Cursor) head() (major byte, argument uint64, err error) {
 // input must hold the head byte, whose additional information must be 24 or more.
 func (c *Cursor) headSlow() (major byte, argument uint64, err error) {
 	head := c.buf[c.pos]
-	major = head & majorMask
+	major = head & MajorMask
 	info := head & infoMask
 
 	if info > info8Byte {
@@ -177,14 +177,14 @@ func (c *Cursor) expectSlow(want byte) (uint64, error) {
 
 // mismatch is the error for finding a tag or another type where want was expected.
 func (c *Cursor) mismatch(want string, head byte) error {
-	if head&majorMask == MajorTag {
+	if head&MajorMask == MajorTag {
 		return c.fail(ErrUnsupported, "tag where %s is expected", want)
 	}
 	return c.fail(ErrType, "expected %s, found %s", want, describe(head))
 }
 
 func describe(head byte) string {
-	switch head & majorMask {
+	switch head & MajorMask {
 	case MajorUint:
 		return "an unsigned integer"
 	case majorNegInt:

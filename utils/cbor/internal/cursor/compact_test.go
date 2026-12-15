@@ -30,11 +30,18 @@ func trimmed(n int) []byte {
 	return value
 }
 
+// The byte string heads the tests build inputs with, written out here rather than shared with the
+// reader.
+const (
+	headShortBytes byte = 0x40 // a byte string, its length below 24 in the head
+	headBytes      byte = 0x58 // a byte string, its length in the byte that follows
+)
+
 func byteStringOf(body []byte) []byte {
 	if len(body) < 24 {
-		return append([]byte{0x40 | byte(len(body))}, body...)
+		return append([]byte{headShortBytes | byte(len(body))}, body...)
 	}
-	return append([]byte{0x58, byte(len(body))}, body...)
+	return append([]byte{headBytes, byte(len(body))}, body...)
 }
 
 func feltLimbs(a, b, c, d uint64) []byte {

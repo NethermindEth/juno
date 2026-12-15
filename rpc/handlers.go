@@ -318,8 +318,8 @@ func (h *Handler) MethodsV0_10() ([]jsonrpc.Method, string) {
 		{
 			Name: "starknet_subscribeNewTransactionReceipts",
 			Params: []jsonrpc.Parameter{
-				{Name: paramSenderAddress, Optional: true},
 				{Name: paramFinalityStatus, Optional: true},
+				{Name: paramSenderAddress, Optional: true},
 			},
 			Handler: h.rpcv10Handler.SubscribeNewTransactionReceipts,
 		},
@@ -537,8 +537,8 @@ func (h *Handler) MethodsV0_9() ([]jsonrpc.Method, string) {
 		{
 			Name: "starknet_subscribeNewTransactionReceipts",
 			Params: []jsonrpc.Parameter{
-				{Name: paramSenderAddress, Optional: true},
 				{Name: paramFinalityStatus, Optional: true},
+				{Name: paramSenderAddress, Optional: true},
 			},
 			Handler: h.rpcv9Handler.SubscribeNewTransactionReceipts,
 		},

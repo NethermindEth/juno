@@ -94,7 +94,7 @@ func TestCorpusMetaChainID(t *testing.T) {
 			}))
 			t.Cleanup(node.Close)
 
-			cmd := newRootCmd()
+			cmd := NewRootCmd()
 			var out bytes.Buffer
 			cmd.SetOut(&out)
 			cmd.SetErr(io.Discard)

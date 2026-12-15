@@ -82,7 +82,7 @@ func (c *Cursor) rejectTrimmed(length int, body []byte) error {
 func (c *Cursor) compactLimbs(dst *[Limbs]uint64) error {
 	buf := c.buf[c.pos:]
 	head := buf[0]
-	if head&majorMask == MajorUint {
+	if head&MajorMask == MajorUint {
 		if head >= info1Byte {
 			return c.fail(ErrUnsupported, "uint head 0x%02x is 24 or more, not a compact felt", head)
 		}

@@ -334,8 +334,8 @@ func (h *Handler) methods() ([]jsonrpc.Method, string) { //nolint: funlen
 		{
 			Name: "starknet_subscribeNewTransactionReceipts",
 			Params: []jsonrpc.Parameter{
-				{Name: "sender_address", Optional: true},
 				{Name: "finality_status", Optional: true},
+				{Name: "sender_address", Optional: true},
 			},
 			Handler: h.SubscribeNewTransactionReceipts,
 		},

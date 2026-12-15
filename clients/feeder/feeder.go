@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -249,6 +250,11 @@ func (c *Client) get(
 				return body, nil
 			}
 
+			// The caller gave up; the gateway is not to blame and there is no one to retry for.
+			if ctxErr := ctx.Err(); ctxErr != nil {
+				return nil, ctxErr
+			}
+
 			code := 0
 			if statusErr, ok := errors.AsType[*StatusError](err); ok {
 				code = statusErr.Code
@@ -258,8 +264,8 @@ func (c *Client) get(
 				return nil, err
 			}
 
-			// 429 and 400 don't indicate a slow gateway, so they don't grow the timeout.
-			if code != http.StatusTooManyRequests && code != http.StatusBadRequest {
+			// Only an attempt that ran out of time means the timeout is too short.
+			if netErr, ok := errors.AsType[net.Error](err); ok && netErr.Timeout() {
 				timeouts.IncreaseTimeout()
 			}
 
