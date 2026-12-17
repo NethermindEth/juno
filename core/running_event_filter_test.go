@@ -533,6 +533,11 @@ func TestRunningEventFilter_Reorg(t *testing.T) {
 		require.NoError(t, rf.OnReorg())
 		requireNextBlock(t, rf, core.NumBlocksPerFilter-1)
 		requireInnerBounds(t, rf, 0, core.NumBlocksPerFilter-1)
+		_, err := core.AggregatedBloomFiltersBucket.Get(
+			testDB,
+			db.AggregatedBloomFilterRangeKey{FromBlock: 0, ToBlock: core.NumBlocksPerFilter - 1},
+		)
+		require.ErrorIs(t, err, db.ErrKeyNotFound)
 	})
 
 	t.Run("Reorg spanning multiple aggregation range", func(t *testing.T) {
