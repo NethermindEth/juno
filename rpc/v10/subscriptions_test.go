@@ -702,7 +702,7 @@ func TestSubscribeEvents(t *testing.T) {
 			{
 				description: "stale snapshot of the round, nothing sent",
 				notify: func() {
-					handler.preConfirmedFeed.Send(b2PreConfirmedPartialWithBloom)
+					syncer.preConfirmed.Send(b2PreConfirmedPartialWithBloom)
 				},
 			},
 			{
@@ -710,7 +710,7 @@ func TestSubscribeEvents(t *testing.T) {
 				notify: func() {
 					newRound := b2PreConfirmedExtended
 					newRound.BlockIdentifier = "round-2"
-					handler.preConfirmedFeed.Send(newPreConfirmedWithBloom(&newRound))
+					syncer.preConfirmed.Send(newPreConfirmedWithBloom(&newRound))
 				},
 				expect: [][]SubscriptionEmittedEvent{
 					b2PreConfirmedExtendedEmitted,
