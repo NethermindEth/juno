@@ -178,3 +178,4 @@
 | `config` |  | The YAML configuration file |
 | `new-state` | `false` | EXPERIMENTAL: Use the new state package implementation |
 | `plugin-path` |  | Path to the plugin .so file |
+| `use-broadcast` | `false` | EXPERIMENTAL: Route event streams through the ring-buffer broadcaster instead of feeds |
