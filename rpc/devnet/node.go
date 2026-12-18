@@ -199,3 +199,24 @@ func (n *Node) BlockHash(t testing.TB, number uint64) string {
 	n.MustCall(t, "starknet_getBlockWithTxHashes", params, &block)
 	return block.BlockHash
 }
+
+// SimulateParams returns the starknet_simulateTransactions params.
+func SimulateParams(blockID, flags string, transactions ...Transaction) string {
+	encoded := make([]json.RawMessage, len(transactions))
+	for i := range transactions {
+		encoded[i] = json.RawMessage(transactions[i].String())
+	}
+	params, err := json.Marshal(struct {
+		BlockID      json.RawMessage   `json:"block_id"`
+		Transactions []json.RawMessage `json:"transactions"`
+		Flags        json.RawMessage   `json:"simulation_flags"`
+	}{
+		BlockID:      json.RawMessage(blockID),
+		Transactions: encoded,
+		Flags:        json.RawMessage(flags),
+	})
+	if err != nil {
+		panic(fmt.Errorf("encode simulation params: %w", err))
+	}
+	return string(params)
+}
