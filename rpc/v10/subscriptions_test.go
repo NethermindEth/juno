@@ -120,6 +120,18 @@ func (fs *fakeSyncer) PreConfirmedSource() broadcaster.SubscribableSource[*core.
 	return fs.preConfirmedHub
 }
 
+// expectStreamSources lets mocked readers serve the streams a handler binds on subscribe.
+func expectStreamSources(mockChain *mocks.MockReader, mockSyncer *mocks.MockSyncReader) {
+	kind := broadcaster.WithKind(broadcastertestutils.Kind())
+	mockSyncer.EXPECT().NewHeadsSource().
+		Return(broadcaster.New[*core.WithBloom[*core.Block]](kind)).AnyTimes()
+	mockSyncer.EXPECT().ReorgsSource().
+		Return(broadcaster.New[*sync.ReorgBlockRange](kind)).AnyTimes()
+	mockSyncer.EXPECT().PreConfirmedSource().
+		Return(broadcaster.New[*core.WithBloom[*pending.PreConfirmed]](kind)).AnyTimes()
+	mockChain.EXPECT().L1HeadsSource().Return(broadcaster.New[*core.L1Head](kind)).AnyTimes()
+}
+
 func (fs *fakeSyncer) StartingBlockHeader() (*core.Header, error) {
 	return nil, errors.New("StartingBlockHeader() not implemented")
 }
@@ -902,6 +914,7 @@ func TestSubscribeEventsReplayReadsStoredPreConfirmedChain(t *testing.T) {
 			requests.Add(1)
 			return mustNewChain(t, &placeholder), nil
 		}).AnyTimes()
+	expectStreamSources(mockChain, mockSyncer)
 	handler := New(mockChain, mockSyncer, nil, log.NewNopZapLogger())
 
 	blockID := SubscriptionBlockID(BlockIDFromNumber(reorgedHeight - 1))
@@ -934,6 +947,7 @@ func TestSubscribeTxnStatus(t *testing.T) {
 		cache := rpccore.NewTransactionCache(cacheEntryTimeOut, cacheSize)
 		handler := New(mockChain, mockSyncer, nil, logger).WithSubmittedTransactionsCache(cache)
 
+		expectStreamSources(mockChain, mockSyncer)
 		mockChain.EXPECT().BlockNumberAndIndexByTxHash(
 			txHash,
 		).Return(uint64(0), uint64(0), db.ErrKeyNotFound).AnyTimes()
@@ -964,6 +978,7 @@ func TestSubscribeTxnStatus(t *testing.T) {
 		mockSyncer := mocks.NewMockSyncReader(mockCtrl)
 		handler := New(mockChain, mockSyncer, nil, logger)
 		handler.WithFeeder(feeder.NewTestClient(t, &networks.SepoliaIntegration))
+		expectStreamSources(mockChain, mockSyncer)
 		mockSyncer.EXPECT().
 			ReadPreConfirmedChain().
 			Return(preconfirmed.ChainReader{}, db.ErrKeyNotFound).
@@ -1180,13 +1195,12 @@ func TestSubscribeTxnStatus(t *testing.T) {
 		mockChain := mocks.NewMockReader(mockCtrl)
 		mockSyncer := mocks.NewMockSyncReader(mockCtrl)
 		handler := New(mockChain, mockSyncer, nil, logger)
-		// Wire only the reorg subscribable; initSubscribables would need every mocked source.
+		// The test publishes reorgs through its own hub, registered first so it is the one served.
 		reorgsHub := broadcaster.New[*sync.ReorgBlockRange](
 			broadcaster.WithKind(broadcastertestutils.Kind()),
 		)
-		handler.reorgSubscribable = reorgsHub.NewSubscribable(
-			broadcaster.LagPolicyDrop[*sync.ReorgBlockRange],
-		)
+		mockSyncer.EXPECT().ReorgsSource().Return(reorgsHub).AnyTimes()
+		expectStreamSources(mockChain, mockSyncer)
 		reorgPub := reorgsHub.NewPublisher()
 		block := adaptfeedertest.Block(t, client, 38748)
 
@@ -3154,7 +3168,10 @@ func TestSubscribeRespectsConnectionLimit(t *testing.T) {
 	mockCtrl := gomock.NewController(t)
 	t.Cleanup(mockCtrl.Finish)
 	mockChain := mocks.NewMockReader(mockCtrl)
-	handler := New(mockChain, nil, nil, logger)
+	mockChain.EXPECT().L1HeadsSource().Return(
+		broadcaster.New[*core.L1Head](broadcaster.WithKind(broadcastertestutils.Kind())),
+	).AnyTimes()
+	handler := New(mockChain, newFakeSyncer(), nil, logger)
 
 	mockChain.EXPECT().Height().Return(block1.Number, nil).Times(3)
 	mockChain.EXPECT().BlockHeaderByNumber(block1.Number).Return(block1.Header, nil).Times(2)
@@ -3220,7 +3237,10 @@ func TestSubscribeRespectsMemoryLimit(t *testing.T) {
 		mockCtrl := gomock.NewController(t)
 		t.Cleanup(mockCtrl.Finish)
 		mockChain := mocks.NewMockReader(mockCtrl)
-		handler := New(mockChain, nil, nil, log.NewNopZapLogger()).
+		mockChain.EXPECT().L1HeadsSource().Return(
+			broadcaster.New[*core.L1Head](broadcaster.WithKind(broadcastertestutils.Kind())),
+		).AnyTimes()
+		handler := New(mockChain, newFakeSyncer(), nil, log.NewNopZapLogger()).
 			WithSubscriptionMemoryLimiter(newLimiter())
 
 		mockChain.EXPECT().Height().Return(block1.Number, nil).Times(3)

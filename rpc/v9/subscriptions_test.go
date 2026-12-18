@@ -122,6 +122,18 @@ func (fs *fakeSyncer) PreConfirmedSource() broadcaster.SubscribableSource[*core.
 	return fs.preConfirmedHub
 }
 
+// expectStreamSources lets mocked readers serve the streams a handler binds on subscribe.
+func expectStreamSources(mockChain *mocks.MockReader, mockSyncer *mocks.MockSyncReader) {
+	kind := broadcaster.WithKind(broadcastertestutils.Kind())
+	mockSyncer.EXPECT().NewHeadsSource().
+		Return(broadcaster.New[*core.WithBloom[*core.Block]](kind)).AnyTimes()
+	mockSyncer.EXPECT().ReorgsSource().
+		Return(broadcaster.New[*sync.ReorgBlockRange](kind)).AnyTimes()
+	mockSyncer.EXPECT().PreConfirmedSource().
+		Return(broadcaster.New[*core.WithBloom[*pending.PreConfirmed]](kind)).AnyTimes()
+	mockChain.EXPECT().L1HeadsSource().Return(broadcaster.New[*core.L1Head](kind)).AnyTimes()
+}
+
 func (fs *fakeSyncer) StartingBlockHeader() (*core.Header, error) {
 	return nil, errors.New("StartingBlockHeader() not implemented")
 }
@@ -857,6 +869,7 @@ func TestSubscribeEventsReplayReadsStoredPreConfirmedChain(t *testing.T) {
 			requests.Add(1)
 			return mustNewChain(t, &placeholder), nil
 		}).AnyTimes()
+	expectStreamSources(mockChain, mockSyncer)
 	handler := New(mockChain, mockSyncer, nil, log.NewNopZapLogger())
 
 	blockID := SubscriptionBlockID(BlockIDFromNumber(reorgedHeight - 1))
@@ -888,6 +901,7 @@ func TestSubscribeTxnStatus(t *testing.T) {
 		cache := rpccore.NewTransactionCache(cacheEntryTimeOut, cacheSize)
 		handler := New(mockChain, mockSyncer, nil, logger).WithSubmittedTransactionsCache(cache)
 
+		expectStreamSources(mockChain, mockSyncer)
 		mockChain.EXPECT().BlockNumberAndIndexByTxHash(
 			txHash,
 		).Return(uint64(0), uint64(0), db.ErrKeyNotFound).AnyTimes()
@@ -918,6 +932,7 @@ func TestSubscribeTxnStatus(t *testing.T) {
 		mockSyncer := mocks.NewMockSyncReader(mockCtrl)
 		handler := New(mockChain, mockSyncer, nil, logger)
 		handler.WithFeeder(feeder.NewTestClient(t, &networks.SepoliaIntegration))
+		expectStreamSources(mockChain, mockSyncer)
 		mockSyncer.EXPECT().
 			ReadPreConfirmedChain().
 			Return(preconfirmed.ChainReader{}, db.ErrKeyNotFound).
@@ -2731,8 +2746,12 @@ func newPreConfirmedWithBloom(
 
 func TestSubscribeRespectsMemoryLimit(t *testing.T) {
 	// Fits one subscription without a filter, with no room for a filter
-	newHandler := func() *Handler {
-		return New(nil, nil, nil, log.NewNopZapLogger()).
+	newHandler := func(t *testing.T) *Handler {
+		mockChain := mocks.NewMockReader(gomock.NewController(t))
+		mockChain.EXPECT().L1HeadsSource().Return(
+			broadcaster.New[*core.L1Head](broadcaster.WithKind(broadcastertestutils.Kind())),
+		).AnyTimes()
+		return New(mockChain, newFakeSyncer(), nil, log.NewNopZapLogger()).
 			WithSubscriptionMemoryLimiter(
 				rpccore.NewSubscriptionMemoryLimiter(rpccore.SubscriptionBaseSize + 1),
 			)
@@ -2743,13 +2762,13 @@ func TestSubscribeRespectsMemoryLimit(t *testing.T) {
 	}
 
 	t.Run("filter counts toward the charge", func(t *testing.T) {
-		handler, ctx := newHandler(), newCtx(t)
+		handler, ctx := newHandler(t), newCtx(t)
 		_, rpcErr := handler.SubscribeNewTransactionReceipts(ctx, nil, []felt.Address{{}})
 		assert.Equal(t, rpccore.ErrSubscriptionMemoryExhausted, rpcErr)
 	})
 
 	t.Run("memory returned on unsubscribe", func(t *testing.T) {
-		handler, ctx := newHandler(), newCtx(t)
+		handler, ctx := newHandler(t), newCtx(t)
 		subID, rpcErr := handler.SubscribeNewTransactions(ctx, nil, nil)
 		require.Nil(t, rpcErr)
 

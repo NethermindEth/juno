@@ -36,6 +36,7 @@ type Handler struct {
 
 	// One Subscribable per stream, per handler; each WebSocket client opens its own
 	// Subscription off them.
+	subscribablesOnce               stdsync.Once
 	newHeadsSubscribable            broadcaster.Subscribable[*core.WithBloom[*core.Block]]
 	reorgSubscribable               broadcaster.Subscribable[*sync.ReorgBlockRange]
 	preConfirmedSubscribable        broadcaster.Subscribable[*core.WithBloom[*pending.PreConfirmed]]
@@ -92,21 +93,23 @@ func New(
 	}
 }
 
-// initSubscribables binds one Subscribable per stream to its lag policy. Called from
-// Run() so New() stays free of side effects on its readers.
+// initSubscribables binds one Subscribable per stream to its lag policy, once; Run() and every
+// subscribe call it so New() stays free of side effects on its readers.
 func (h *Handler) initSubscribables() {
-	h.newHeadsSubscribable = h.syncReader.NewHeadsSource().NewSubscribable(
-		broadcaster.LagPolicyBlockReplay(h.bcReader, h.logger),
-	)
-	h.reorgSubscribable = h.syncReader.ReorgsSource().NewSubscribable(
-		broadcaster.LagPolicyLog[*sync.ReorgBlockRange](h.logger),
-	)
-	h.preConfirmedSubscribable = h.syncReader.PreConfirmedSource().NewSubscribable(
-		broadcaster.LagPolicyLog[*core.WithBloom[*pending.PreConfirmed]](h.logger),
-	)
-	h.l1HeadSubscribable = h.bcReader.L1HeadsSource().NewSubscribable(
-		broadcaster.LagPolicyDrop[*core.L1Head],
-	)
+	h.subscribablesOnce.Do(func() {
+		h.newHeadsSubscribable = h.syncReader.NewHeadsSource().NewSubscribable(
+			broadcaster.LagPolicyBlockReplay(h.bcReader, h.logger),
+		)
+		h.reorgSubscribable = h.syncReader.ReorgsSource().NewSubscribable(
+			broadcaster.LagPolicyLog[*sync.ReorgBlockRange](h.logger),
+		)
+		h.preConfirmedSubscribable = h.syncReader.PreConfirmedSource().NewSubscribable(
+			broadcaster.LagPolicyLog[*core.WithBloom[*pending.PreConfirmed]](h.logger),
+		)
+		h.l1HeadSubscribable = h.bcReader.L1HeadsSource().NewSubscribable(
+			broadcaster.LagPolicyDrop[*core.L1Head],
+		)
+	})
 }
 
 func (h *Handler) WithCompiler(compiler compiler.Compiler) *Handler {

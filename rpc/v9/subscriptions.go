@@ -134,6 +134,7 @@ func (h *Handler) subscribe(
 	}
 	h.subscriptions.Store(id, sub)
 
+	h.initSubscribables()
 	reorgSub, reorgRecv := openSubscription(subscriber.onReorg, h.reorgSubscribable)
 	newHeadsSub, newHeadsRecv := openSubscription(subscriber.onNewHead, h.newHeadsSubscribable)
 	preConfirmedSub, preConfirmedRecv := openSubscription(

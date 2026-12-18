@@ -7,11 +7,14 @@ import (
 	"testing"
 	"time"
 
+	"github.com/NethermindEth/juno/blockchain"
 	"github.com/NethermindEth/juno/blockchain/networks"
+	"github.com/NethermindEth/juno/db/memory"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/rpc"
 	rpcv10 "github.com/NethermindEth/juno/rpc/v10"
 	rpcv9 "github.com/NethermindEth/juno/rpc/v9"
+	"github.com/NethermindEth/juno/sync"
 	"github.com/NethermindEth/juno/utils/log"
 	"github.com/coder/websocket"
 	"github.com/sourcegraph/conc/pool"
@@ -30,7 +33,8 @@ func TestSubscribeNewTransactionReceiptsParamsOrder(t *testing.T) {
 		`"params":[["ACCEPTED_ON_L2"],["0x1"]]}`
 
 	logger := log.NewNopZapLogger()
-	handler := rpc.New(nil, nil, nil, "test", logger, &networks.Mainnet)
+	chain := blockchain.New(memory.New(), &networks.Mainnet)
+	handler := rpc.New(chain, new(sync.NoopSynchronizer), nil, "test", logger, &networks.Mainnet)
 
 	methodsV10, _ := handler.MethodsV0_10()
 	methodsV09, _ := handler.MethodsV0_9()
