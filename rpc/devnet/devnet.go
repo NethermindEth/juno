@@ -14,6 +14,7 @@ import (
 
 	"github.com/NethermindEth/juno/blockchain"
 	"github.com/NethermindEth/juno/blockchain/networks"
+	broadcastertestutils "github.com/NethermindEth/juno/broadcaster/testutils"
 	"github.com/NethermindEth/juno/builder"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
@@ -149,7 +150,15 @@ func New(t testing.TB, version Version) *Devnet {
 	blockBuilder := builder.New(chain, executor)
 	signingKey, err := ecdsa.GenerateKey(rand.Reader)
 	require.NoError(t, err)
-	seq := sequencer.New(&blockBuilder, txPool, &SequencerAddress, signingKey, time.Second, logger)
+	seq := sequencer.New(
+		&blockBuilder,
+		txPool,
+		&SequencerAddress,
+		signingKey,
+		time.Second,
+		logger,
+		broadcastertestutils.Kind(),
+	)
 
 	handler := newHandler(chain, &seq, network, logger).WithMempool(txPool)
 	devnet := &Devnet{
