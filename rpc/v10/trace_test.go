@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"slices"
+	"strconv"
 	"testing"
 
 	"github.com/NethermindEth/juno/adapters/adaptfeeder/adaptfeedertest"
@@ -20,6 +21,7 @@ import (
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/db/memory"
 	"github.com/NethermindEth/juno/mocks"
+	"github.com/NethermindEth/juno/rpc/devnet"
 	"github.com/NethermindEth/juno/rpc/rpccore"
 	rpcv10 "github.com/NethermindEth/juno/rpc/v10"
 	"github.com/NethermindEth/juno/starknet"
@@ -429,138 +431,6 @@ func TestTraceTransaction(t *testing.T) {
 			L1DataGas: 3,
 			L2Gas:     4,
 		}
-		assert.Equal(t, rpcv10.AdaptVMTransactionTrace(&vmTrace), trace)
-	})
-
-	t.Run("pre_confirmed block", func(t *testing.T) {
-		hash := felt.NewUnsafeFromString[felt.TransactionHash](
-			"0xceb6a374aff2bbb3537cf35f50df8634b2354a21",
-		)
-		tx := &core.InvokeTransaction{
-			TransactionHash: hash,
-			Version:         felt.NewFromUint64[felt.TransactionVersion](1),
-		}
-
-		header := &core.Header{
-			Number:           1,
-			SequencerAddress: felt.NewUnsafeFromString[felt.Address]("0X111"),
-			ProtocolVersion:  "99.12.3",
-			L1DAMode:         core.Calldata,
-			L1GasPriceETH:    felt.NewUnsafeFromString[felt.Felt]("0x1"),
-		}
-		require.Nil(t, header.Hash, "hash must be nil for pre_confirmed block")
-		require.Nil(t, header.ParentHash, "ParentHash must be nil for pre_confirmed block")
-
-		block := &core.Block{
-			Header:       header,
-			Transactions: []core.Transaction{tx},
-		}
-
-		preConfirmedStateDiff := core.EmptyStateDiff()
-		preConfirmed := pending.PreConfirmed{
-			Block: block,
-			StateUpdate: &core.StateUpdate{
-				StateDiff: &preConfirmedStateDiff,
-			},
-		}
-		mockSyncReader.EXPECT().ReadPreConfirmedChain().Return(mustNewChain(t, &preConfirmed), nil)
-		headState := mocks.NewMockStateReader(mockCtrl)
-		mockReader.EXPECT().StateAtBlockNumber(header.Number-1).
-			Return(headState, nopCloser, nil)
-
-		vmTrace := readTestData[vm.TransactionTrace](t, "traces/vm_transaction_trace.json")
-
-		gc := []core.GasConsumed{{L1Gas: 2, L1DataGas: 3, L2Gas: 4}}
-		overallFee := []*felt.Felt{felt.NewFromUint64[felt.Felt](1)}
-
-		stepsUsed := uint64(123)
-		stepsUsedStr := "123"
-
-		mockVM.EXPECT().Trace(
-			[]core.Transaction{tx},
-			nil,
-			[]*felt.Felt{},
-			&vm.BlockInfo{Header: header},
-			gomock.Any(),
-			vm.TraceOptions{},
-		).
-			Return(vm.ExecutionResults{
-				OverallFees: overallFee,
-				GasConsumed: gc,
-				Traces:      []vm.TransactionTrace{vmTrace},
-				NumSteps:    stepsUsed,
-			}, nil)
-
-		trace, httpHeader, rpcErr := handler.TraceTransaction(t.Context(), hash)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, httpHeader.Get(rpcv10.ExecutionStepsHeader), stepsUsedStr)
-
-		vmTrace.ExecutionResources = &vm.ExecutionResources{
-			L1Gas:     2,
-			L1DataGas: 3,
-			L2Gas:     4,
-		}
-		assert.Equal(t, rpcv10.AdaptVMTransactionTrace(&vmTrace), trace)
-	})
-
-	// Multi-block pre_confirmed chain: target tx lives in the BASE entry, not
-	// the tip. TraceTransaction must walk the chain newest-first and
-	// reconstruct state at the matching entry.
-	t.Run("pre_confirmed multi-block chain - tx in non-tip entry", func(t *testing.T) {
-		hash := felt.NewUnsafeFromString[felt.TransactionHash]("0xdeadbeef")
-		tx := &core.InvokeTransaction{
-			TransactionHash: hash,
-			Version:         felt.NewFromUint64[felt.TransactionVersion](1),
-		}
-
-		baseHeader := &core.Header{
-			Number:           5,
-			SequencerAddress: felt.NewUnsafeFromString[felt.Address]("0X111"),
-			ProtocolVersion:  "99.12.3",
-			L1DAMode:         core.Calldata,
-			L1GasPriceETH:    felt.NewUnsafeFromString[felt.Felt]("0x1"),
-		}
-		baseBlock := &core.Block{Header: baseHeader, Transactions: []core.Transaction{tx}}
-		baseDiff := core.EmptyStateDiff()
-		baseEntry := pending.PreConfirmed{
-			Block:                 baseBlock,
-			StateUpdate:           &core.StateUpdate{StateDiff: &baseDiff},
-			TransactionStateDiffs: []*core.StateDiff{&baseDiff},
-		}
-
-		tipHeader := *baseHeader
-		tipHeader.Number = baseHeader.Number + 1
-		tipDiff := core.EmptyStateDiff()
-		tipEntry := pending.PreConfirmed{
-			Block:       &core.Block{Header: &tipHeader},
-			StateUpdate: &core.StateUpdate{StateDiff: &tipDiff},
-		}
-
-		mockSyncReader.EXPECT().ReadPreConfirmedChain().
-			Return(mustNewChain(t, &baseEntry, &tipEntry), nil)
-		// Base resolution: bottom (= baseHeader.Number) - 1.
-		mockReader.EXPECT().StateAtBlockNumber(baseHeader.Number-1).
-			Return(mocks.NewMockStateReader(mockCtrl), nopCloser, nil)
-
-		vmTrace := readTestData[vm.TransactionTrace](t, "traces/vm_transaction_trace.json")
-		mockVM.EXPECT().Trace(
-			[]core.Transaction{tx},
-			nil,
-			[]*felt.Felt{},
-			&vm.BlockInfo{Header: baseHeader},
-			gomock.Any(),
-			vm.TraceOptions{},
-		).Return(vm.ExecutionResults{
-			OverallFees: []*felt.Felt{felt.NewFromUint64[felt.Felt](1)},
-			GasConsumed: []core.GasConsumed{{L1Gas: 2, L1DataGas: 3, L2Gas: 4}},
-			Traces:      []vm.TransactionTrace{vmTrace},
-			NumSteps:    uint64(7),
-		}, nil)
-
-		trace, httpHeader, rpcErr := handler.TraceTransaction(t.Context(), hash)
-		require.Nil(t, rpcErr)
-		require.Equal(t, "7", httpHeader.Get(rpcv10.ExecutionStepsHeader))
-		vmTrace.ExecutionResources = &vm.ExecutionResources{L1Gas: 2, L1DataGas: 3, L2Gas: 4}
 		assert.Equal(t, rpcv10.AdaptVMTransactionTrace(&vmTrace), trace)
 	})
 
@@ -1693,4 +1563,100 @@ func TestTraceBlockTransactionsInitialReadsCacheCoherence(t *testing.T) {
 		require.Nil(t, err)
 		require.Nil(t, second.InitialReads)
 	})
+}
+
+func TestCallPreConfirmed(t *testing.T) {
+	t.Parallel()
+	node := devnet.New(t, rpcVersion)
+	sender := node.Account(t, "0x101")
+	account := node.NewAccount(t)
+	node.Submit(t, sender.InvokeV3(t, 0, devnet.TransferSTRK(&account.Address, 1e15)))
+	node.MakeBlock(t)
+	node.Submit(t, account.DeployAccountV3(t))
+	node.ExecutePendingTransactions(t)
+
+	response := node.Call(t, "starknet_call",
+		devnet.CallParams(&account.Address, "get_public_key", `"latest"`))
+	require.Empty(t, response.Result)
+	assert.JSONEq(t, `{"code":20,"message":"Contract not found"}`, string(response.Error))
+	var key []felt.Felt
+	node.MustCall(t, "starknet_call",
+		devnet.CallParams(&account.Address, "get_public_key", `"pre_confirmed"`), &key)
+	require.Equal(t, []felt.Felt{account.PublicKey}, key)
+	node.MakeBlock(t)
+	node.MustCall(t, "starknet_call",
+		devnet.CallParams(&account.Address, "get_public_key", `"latest"`), &key)
+	assert.Equal(t, []felt.Felt{account.PublicKey}, key)
+}
+
+func TestTraceTransactionPreConfirmed(t *testing.T) {
+	t.Parallel()
+	t.Run("locally executed block", func(t *testing.T) {
+		t.Parallel()
+		node := devnet.New(t, rpcVersion)
+		sender := node.Account(t, "0x101")
+		recipient := felt.FromUint64[felt.Address](0x105)
+		first := sender.InvokeV3(t, 0, devnet.TransferSTRK(&recipient, 10))
+		transfer := sender.InvokeV3(t, 1, devnet.TransferSTRK(&recipient, 100))
+		node.Submit(t, first)
+		node.ExecutePendingTransactions(t)
+		node.Submit(t, transfer)
+		node.ExecutePendingTransactions(t)
+		before := requirePendingInvokeTrace(t, node.Node, transfer.Hash)
+		node.MakeBlock(t)
+		after := requirePendingInvokeTrace(t, node.Node, transfer.Hash)
+		assert.JSONEq(t, string(before.ExecuteInvocation), string(after.ExecuteInvocation))
+	})
+
+	t.Run("transaction in non-tip block", func(t *testing.T) {
+		t.Parallel()
+		dev := devnet.New(t, rpcVersion)
+		sender := dev.Account(t, "0x101")
+		recipient := felt.FromUint64[felt.Address](0x105)
+		transfer := sender.InvokeV3(t, 0, devnet.TransferSTRK(&recipient, 100))
+		base := devnet.FixturePreConfirmedBlock("base", transfer.FeederInvoke(t), &starknet.StateDiff{
+			Nonces: map[felt.Address]*felt.Felt{sender.Address: new(felt.One[felt.Felt]())},
+		})
+		tip := devnet.FixturePreConfirmedBlock("tip", devnet.FixtureInvoke(101), &starknet.StateDiff{
+			Nonces: map[felt.Address]*felt.Felt{sender.Address: felt.NewFromUint64[felt.Felt](2)},
+		})
+		tip.SequencerAddress = felt.NewFromUint64[felt.Address](0xb0b)
+		source := &devnet.PreConfirmedSource{
+			Number: 3, Latest: tip,
+			Blocks: map[uint64]starknet.PreConfirmedBlock{2: base},
+		}
+		node := dev.NodeWithPreConfirmedSource(t, rpcVersion, source)
+		node.PollPreConfirmed(t)
+
+		trace := requirePendingInvokeTrace(t, node.Node, transfer.Hash)
+		require.NotEmpty(t, trace.FeeTransfer.Calldata)
+		assert.Equal(t, felt.Felt(*base.SequencerAddress), trace.FeeTransfer.Calldata[0])
+	})
+}
+
+type pendingInvokeTrace struct {
+	Type              string          `json:"type"`
+	ExecuteInvocation json.RawMessage `json:"execute_invocation"`
+	FeeTransfer       struct {
+		Calldata []felt.Felt `json:"calldata"`
+	} `json:"fee_transfer_invocation"`
+}
+
+func requirePendingInvokeTrace(
+	t *testing.T, node *devnet.Node, hash felt.TransactionHash,
+) pendingInvokeTrace {
+	t.Helper()
+	params := devnet.JSONParams(t, map[string]any{"transaction_hash": hash.String()})
+	response := node.Call(t, "starknet_traceTransaction", params)
+	require.Empty(t, response.Error)
+	steps, err := strconv.Atoi(response.Header.Get("X-Cairo-Steps"))
+	require.NoError(t, err)
+	assert.Positive(t, steps)
+
+	var trace pendingInvokeTrace
+	require.NoError(t, json.Unmarshal(response.Result, &trace))
+	assert.Equal(t, "INVOKE", trace.Type)
+	require.NotEmpty(t, trace.ExecuteInvocation)
+	assert.NotContains(t, string(trace.ExecuteInvocation), "revert_reason")
+	return trace
 }
