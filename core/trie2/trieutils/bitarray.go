@@ -396,6 +396,7 @@ func (b *BitArray) Xor(x, y *BitArray) *BitArray {
 	b.words[1] = x.words[1] ^ y.words[1]
 	b.words[2] = x.words[2] ^ y.words[2]
 	b.words[3] = x.words[3] ^ y.words[3]
+	b.len = x.len
 	return b
 }
 

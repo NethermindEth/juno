@@ -2363,3 +2363,23 @@ func BenchmarkEncodedString(b *testing.B) {
 	})
 	_ = sinkStr
 }
+
+func TestXor(t *testing.T) {
+	x := NewBitArray(8, 0b11001010)
+	y := NewBitArray(8, 0b10101100)
+	want := NewBitArray(8, 0b01100110)
+
+	got := new(BitArray).Xor(&x, &y)
+	if got.Len() != want.Len() {
+		t.Errorf("Xor().Len() = %d, want %d", got.Len(), want.Len())
+	}
+	if !got.Equal(&want) {
+		t.Errorf("Xor() = %v, want %v", got, want)
+	}
+
+	reused := NewBitArray(3, 0b111)
+	reused.Xor(&x, &y)
+	if !reused.Equal(&want) {
+		t.Errorf("reused.Xor() = %v, want %v", reused, want)
+	}
+}
