@@ -2,6 +2,7 @@ package blockchain_test
 
 import (
 	"encoding/binary"
+	"errors"
 	"math/rand"
 	"testing"
 
@@ -324,7 +325,67 @@ func TestMatchedBlockIterator_BasicCases(t *testing.T) {
 	})
 
 	t.Run("range with cache misses", func(t *testing.T) {
-		// TODO(Ege)
+		views := filtersToViews(t, filters)
+
+		// Cache capacity of 2 forces evictions and fallback calls across 16 filters.
+		smallCache := blockchain.NewAggregatedBloomCache(2)
+		fallbackCalls := 0
+		smallCache.WithFallback(func(key blockchain.EventFiltersCacheKey) (core.AggregatedBloomFilterView, error) {
+			view := views[fallbackCalls]
+			fallbackCalls++
+			return *view, nil
+		})
+
+		iterator, err := smallCache.NewMatchedBlockIterator(
+			0,
+			chainHeight,
+			0,
+			&eventMatcher,
+			runningFilter,
+		)
+		require.NoError(t, err)
+
+		for expected := uint64(0); expected <= chainHeight; expected += uint64(emmitedEvery) {
+			blockNumber, ok, err := iterator.Next()
+			require.NoError(t, err)
+			require.True(t, ok, "iterator exhausted earlier than expected")
+			require.Equal(t, expected, blockNumber)
+		}
+
+		blockNumber, ok, err := iterator.Next()
+		require.NoError(t, err)
+		require.False(t, ok)
+		require.Equal(t, uint64(0), blockNumber)
+		require.Equal(t, int(numAggregatedBloomFilters), fallbackCalls)
+
+		noFallbackCache := blockchain.NewAggregatedBloomCache(2)
+		iterNoFallback, err := noFallbackCache.NewMatchedBlockIterator(
+			0,
+			chainHeight,
+			0,
+			&eventMatcher,
+			runningFilter,
+		)
+		require.NoError(t, err)
+		_, ok, err = iterNoFallback.Next()
+		require.False(t, ok)
+		require.ErrorIs(t, err, blockchain.ErrAggregatedBloomFilterFallbackNil)
+		expectedErr := errors.New("db read failed")
+		errCache := blockchain.NewAggregatedBloomCache(2)
+		errCache.WithFallback(func(key blockchain.EventFiltersCacheKey) (core.AggregatedBloomFilterView, error) {
+			return core.AggregatedBloomFilterView{}, expectedErr
+		})
+		iterErr, err := errCache.NewMatchedBlockIterator(
+			0,
+			chainHeight,
+			0,
+			&eventMatcher,
+			runningFilter,
+		)
+		require.NoError(t, err)
+		_, ok, err = iterErr.Next()
+		require.False(t, ok)
+		require.ErrorIs(t, err, expectedErr)
 	})
 }
 
