@@ -3202,5 +3202,11 @@
     "block_target": 800000,
     "duration_seconds": 63722.090388,
     "timestamp": "2026-12-15T04:43:29.481322+00:00"
+  },
+  {
+    "version": "v0.16.7-rc.0-238-g6d3e11127",
+    "block_target": 800000,
+    "duration_seconds": 60182.255327,
+    "timestamp": "2026-12-20T19:43:22.837849+00:00"
   }
 ]
