@@ -246,8 +246,8 @@ func TestCall(t *testing.T) {
 	)
 	runCall(
 		t, "block hash and number",
-		func(ctx context.Context) (*rpcv10.BlockHashAndNumber, error) {
-			return client.Call(ctx, rpc.BlockHashAndNumber, rpc.NoParams{})
+		func(ctx context.Context) (*rpc.BlockHashAndNumber, error) {
+			return client.Call(ctx, rpc.LatestBlockHashAndNumber, rpc.NoParams{})
 		},
 		handler.BlockHashAndNumber,
 	)
@@ -337,7 +337,7 @@ func TestCallRetries(t *testing.T) {
 			remote: emptyRemote,
 			serve:  func(context.CancelFunc) func(int64, *http.Request) bool { return serveAll },
 			call: func(ctx context.Context, client *rpc.Client) error {
-				_, err := client.Call(ctx, rpc.BlockHashAndNumber, rpc.NoParams{})
+				_, err := client.Call(ctx, rpc.LatestBlockHashAndNumber, rpc.NoParams{})
 				return err
 			},
 			wantRequests: 1,

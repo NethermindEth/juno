@@ -449,9 +449,10 @@ func (s *Source) BlockHeaderLatest(ctx context.Context) (*core.Header, error) {
 }
 
 // refreshRemoteHead forgets the stored head when the RPC node has none left, so a head
-// that moved backwards never keeps catch-up from ending.
+// that moved backwards never keeps catch-up from ending. An incomplete head fails like any
+// other failed call and keeps the stored head.
 func (s *Source) refreshRemoteHead(ctx context.Context) (*core.Header, error) {
-	head, err := s.client.Call(ctx, rpc.BlockHashAndNumber, rpc.NoParams{})
+	head, err := s.client.Call(ctx, rpc.LatestBlockHashAndNumber, rpc.NoParams{})
 	if rpc.IsError(err, rpccore.ErrNoBlock) {
 		s.remoteHead.Store(nil)
 	}
@@ -459,7 +460,15 @@ func (s *Source) refreshRemoteHead(ctx context.Context) (*core.Header, error) {
 		return nil, err
 	}
 
-	header := &core.Header{Number: head.Number, Hash: head.Hash}
+	switch {
+	case head.Hash == nil:
+		return nil, errors.New("starknet_blockHashAndNumber answer is missing block_hash")
+	case head.Number == nil:
+		return nil, errors.New("starknet_blockHashAndNumber answer is missing block_number")
+	}
+
+	header := &core.Header{Number: *head.Number, Hash: (*felt.Felt)(head.Hash)}
+
 	s.remoteHead.Store(header)
 	return header, nil
 }
