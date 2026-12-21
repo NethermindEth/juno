@@ -579,6 +579,8 @@ func New(cfg *Config, version string, logLevel *log.Level) (*Node, error) {
 				sync.WithPreConfirmed(preConfirmedOpts...),
 				sync.WithReadOnlyBlockchain(dbIsRemote),
 				sync.WithBroadcasterKind(cfg.BroadcasterKind()),
+				// An RPC node with another history of this network must not undo L1.
+				sync.WithL1Finality(rpcSyncClient != nil),
 			)
 			synchronizer.WithPlugin(junoPlugin)
 		}

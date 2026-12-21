@@ -14,6 +14,7 @@ import (
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/core/pending"
+	"github.com/NethermindEth/juno/db"
 	junoplugin "github.com/NethermindEth/juno/plugin"
 	"github.com/NethermindEth/juno/service"
 	"github.com/NethermindEth/juno/sync/preconfirmed"
@@ -45,6 +46,10 @@ const (
 	OpReorgCheckRemote = "reorgCheckRemote"
 	OpReorgCheckLocal  = "reorgCheckLocal"
 )
+
+// ErrReorgBelowL1Head is what Run returns, with [WithL1Finality], when the data source's chain
+// leaves the local chain at or below the L1 head. Nothing is reverted.
+var ErrReorgBelowL1Head = errors.New("refusing to revert L1-accepted blocks")
 
 // Stream capacities bound each hub on the ring backend (KindBroadcast); ignored
 // by KindFeed.
@@ -119,6 +124,7 @@ type options struct {
 	preConfirmed       []preconfirmed.Option
 	readOnlyBlockchain bool
 	broadcasterKind    broadcaster.Kind
+	l1Finality         bool
 }
 
 // WithBroadcasterKind selects the backend for the synchronizer's event hubs.
@@ -141,10 +147,18 @@ func WithReadOnlyBlockchain(readOnly bool) Option {
 	return func(o *options) { o.readOnlyBlockchain = readOnly }
 }
 
+// WithL1Finality treats the blocks at or below the stored L1 head as final: a reorg that
+// would revert one of them reverts nothing, and Run returns [ErrReorgBelowL1Head]. Without
+// it, or without a stored L1 head, reorgs of any depth are followed.
+func WithL1Finality(enabled bool) Option {
+	return func(o *options) { o.l1Finality = enabled }
+}
+
 // Synchronizer fetches blocks from its DataSource and stores them in the blockchain
 type Synchronizer struct {
 	blockchain          *blockchain.Blockchain
 	readOnlyBlockchain  bool
+	l1Finality          bool
 	dataSource          DataSource
 	startingBlockNumber atomic.Pointer[uint64]
 	startingBlockHeader atomic.Pointer[core.Header]
@@ -163,6 +177,9 @@ type Synchronizer struct {
 	plugin      junoplugin.JunoPlugin
 
 	currReorg *ReorgBlockRange // If nil, no reorg is happening
+	// stopErr ends Run. Like currReorg, it is written only in verifier-stream callbacks
+	// and read in syncBlocks after verifiers.Wait().
+	stopErr error
 }
 
 func New(
@@ -186,6 +203,7 @@ func New(
 	s := &Synchronizer{
 		blockchain:         blockchain,
 		readOnlyBlockchain: cfg.readOnlyBlockchain,
+		l1Finality:         cfg.l1Finality,
 		dataSource:         dataSource,
 		newHeadsHub:        newHeadsHub,
 		newHeadsPub:        newHeadsHub.NewPublisher(),
@@ -223,10 +241,10 @@ func (s *Synchronizer) WithListener(listener EventListener) *Synchronizer {
 	return s
 }
 
-// Run starts the Synchronizer, returns an error if the loop is already running
+// Run syncs blocks until ctx is cancelled. It returns an error only when it refuses to go
+// on: with [WithL1Finality], on a reorg below the L1 head ([ErrReorgBelowL1Head]).
 func (s *Synchronizer) Run(ctx context.Context) error {
-	s.syncBlocks(ctx)
-	return nil
+	return s.syncBlocks(ctx)
 }
 
 // fetcherTask also returns false when it stops without a block: on cancel or on a reorg.
@@ -480,42 +498,113 @@ func (s *Synchronizer) storeTask(
 	}
 }
 
+// revertTask reverts the local blocks that are not on the data source's chain, then restarts
+// the sync. It finds them all before reverting any, so a refused reorg leaves the chain whole.
 func (s *Synchronizer) revertTask(
 	ctx context.Context, lastPossiblyValidHeight uint64, resetStreams context.CancelFunc,
 ) {
 	defer resetStreams()
-	shouldContinue := true
-	for shouldContinue {
+
+	head, err := s.blockchain.HeadsHeader()
+	if err != nil {
+		s.logger.Error("Failed to retrieve the local head header", zap.Error(err))
+		return
+	}
+
+	start, err := s.forkStart(ctx, head, lastPossiblyValidHeight)
+	if err != nil {
+		if errors.Is(err, ErrReorgBelowL1Head) {
+			s.stopErr = err
+		} else if ctx.Err() == nil {
+			s.logger.Error("Failed to find the fork point", zap.Error(err))
+		}
+		return
+	}
+
+	for range head.Number + 1 - start {
+		if ctx.Err() != nil {
+			return
+		}
+
 		localHeader, err := s.blockchain.HeadsHeader()
 		if err != nil {
 			s.logger.Error("Failed to retrieve the local head header", zap.Error(err))
-			break
+			return
 		}
 
-		// Always reorg head newer than lastPossiblyValidHeight. Otherwise, check the hash
-		if localHeader.Number <= lastPossiblyValidHeight {
-			remoteBlock, err := s.dataSource.BlockByNumber(ctx, localHeader.Number)
-			if err != nil {
-				s.logger.Error("Failed to retrieve the remote header", zap.Error(err))
-				break
-			}
-			remoteHeader := remoteBlock.Block.Header
-
-			// Double check to avoid reverting the head if the hash is the same
-			if *remoteHeader.Hash == *localHeader.Hash {
-				break
-			}
-
-			// Terminate the loop if the parent hash is the same
-			shouldContinue = *remoteHeader.ParentHash != *localHeader.ParentHash
-		}
-
-		// Actuallly revert the head and restart the sync process
 		if s.plugin != nil {
 			s.handlePluginRevertBlock()
 		}
-		s.revertHead(localHeader)
+		if err := s.revertHead(localHeader); err != nil {
+			return
+		}
 	}
+}
+
+// forkStart returns the lowest local block that is not on the data source's chain, or
+// head.Number+1 when there is none. Blocks above lastPossiblyValidHeight are taken as off
+// the chain; below it, it compares each block with the data source's, from the top. It
+// reverts nothing.
+func (s *Synchronizer) forkStart(
+	ctx context.Context, head *core.Header, lastPossiblyValidHeight uint64,
+) (uint64, error) {
+	lowest, err := s.lowestRevertable()
+	if err != nil {
+		return 0, err
+	}
+
+	start := head.Number + 1
+	if lastPossiblyValidHeight < head.Number {
+		start = lastPossiblyValidHeight + 1
+	}
+	for parentShared := false; ; {
+		if start <= head.Number && start < lowest {
+			return 0, fmt.Errorf(
+				"%w: local block %d is not on the sync source's chain, and the L1 head is "+
+					"block %d (local head %d %s); the sync source serves another history "+
+					"of this network",
+				ErrReorgBelowL1Head, start, lowest-1, head.Number, head.Hash,
+			)
+		}
+		if parentShared || start == 0 {
+			return start, nil
+		}
+
+		number := start - 1
+		localHeader, err := s.blockchain.BlockHeaderByNumber(number)
+		if err != nil {
+			return 0, fmt.Errorf("reading local block %d: %w", number, err)
+		}
+		remoteBlock, err := s.dataSource.BlockByNumber(ctx, number)
+		if err != nil {
+			return 0, fmt.Errorf("fetching block %d from the sync source: %w", number, err)
+		}
+		remoteHeader := remoteBlock.Block.Header
+
+		if *remoteHeader.Hash == *localHeader.Hash {
+			return start, nil
+		}
+		start = number
+		parentShared = *remoteHeader.ParentHash == *localHeader.ParentHash
+	}
+}
+
+// lowestRevertable returns the lowest block a reorg may revert: the one above the L1 head
+// with [WithL1Finality], else 0.
+func (s *Synchronizer) lowestRevertable() (uint64, error) {
+	if !s.l1Finality {
+		return 0, nil
+	}
+
+	l1Head, err := s.blockchain.L1Head()
+	if errors.Is(err, db.ErrKeyNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("reading the L1 head: %w", err)
+	}
+
+	return l1Head.BlockNumber + 1, nil
 }
 
 func (s *Synchronizer) nextHeight() uint64 {
@@ -525,7 +614,7 @@ func (s *Synchronizer) nextHeight() uint64 {
 	return 0
 }
 
-func (s *Synchronizer) syncBlocks(syncCtx context.Context) {
+func (s *Synchronizer) syncBlocks(syncCtx context.Context) error {
 	defer func() {
 		s.startingBlockNumber.Store(nil)
 		s.startingBlockHeader.Store(nil)
@@ -538,13 +627,16 @@ func (s *Synchronizer) syncBlocks(syncCtx context.Context) {
 
 	if s.readOnlyBlockchain {
 		s.pollLatest(syncCtx)
-		return
+		return nil
 	}
 
+	s.stopErr = nil
 	fetchers, verifiers := s.setupWorkers()
 	streamCtx, streamCancel := context.WithCancel(syncCtx)
 
-	go s.pollLatest(syncCtx)
+	pollCtx, pollCancel := context.WithCancel(syncCtx)
+	defer pollCancel()
+	go s.pollLatest(pollCtx)
 
 	pollPreConfirmedWg := &stdsync.WaitGroup{}
 	pollPreConfirmedWg.Go(func() { s.pollPreConfirmedData(streamCtx) })
@@ -557,9 +649,13 @@ func (s *Synchronizer) syncBlocks(syncCtx context.Context) {
 			verifiers.Wait()
 			pollPreConfirmedWg.Wait()
 
+			if s.stopErr != nil {
+				return s.stopErr
+			}
+
 			select {
 			case <-syncCtx.Done():
-				return
+				return nil
 			default:
 				streamCtx, streamCancel = context.WithCancel(syncCtx)
 				nextHeight = s.nextHeight()
@@ -606,9 +702,10 @@ func (s *Synchronizer) setupWorkers() (*stream.Stream, *stream.Stream) {
 		stream.New().WithMaxGoroutines(runtime.GOMAXPROCS(0))
 }
 
-func (s *Synchronizer) revertHead(localHeader *core.Header) {
+func (s *Synchronizer) revertHead(localHeader *core.Header) error {
 	s.logger.Info("Reorg detected", zap.String("localHead", localHeader.Hash.String()))
-	if err := s.blockchain.RevertHead(); err != nil {
+	err := s.blockchain.RevertHead()
+	if err != nil {
 		s.logger.Warn("Failed reverting HEAD",
 			zap.String("reverted", localHeader.Hash.String()),
 			zap.Error(err),
@@ -630,6 +727,7 @@ func (s *Synchronizer) revertHead(localHeader *core.Header) {
 	}
 
 	s.listener.OnReorg(localHeader.Number)
+	return err
 }
 
 func (s *Synchronizer) StartingBlockHeader() (*core.Header, error) {

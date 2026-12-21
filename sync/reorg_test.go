@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	gosync "sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -228,44 +227,82 @@ func setup(
 ) (*blockGenerator, *testBlockDataSource, *blockchain.Blockchain) {
 	t.Helper()
 
-	blockGeneratorDatabase := genesisDatabase.Copy()
-	synchronizerDatabase := genesisDatabase.Copy()
+	blockGenerator, dataSource, blockchain := newFixture(t, genesisDatabase, genesisBlock)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	result := startSynchronizer(t, ctx, blockchain, dataSource, nil)
+	t.Cleanup(func() {
+		cancel()
+		require.NoError(t, <-result)
+	})
+
+	return blockGenerator, dataSource, blockchain
+}
+
+// newFixture returns a generator that has mined 10 blocks on top of the genesis block,
+// a data source serving them, and an empty-but-for-genesis chain to sync them into.
+func newFixture(
+	t *testing.T,
+	genesisDatabase *memory.Database,
+	genesisBlock sync.CommittedBlock,
+) (*blockGenerator, *testBlockDataSource, *blockchain.Blockchain) {
+	t.Helper()
 
 	dataSource := newTestBlockDataSource()
-
 	blockGenerator := newBlockGenerator(
 		[]sync.CommittedBlock{genesisBlock},
-		blockGeneratorDatabase,
+		genesisDatabase.Copy(),
 		0,
 	)
 	blockGenerator.mine(t, dataSource, 10)
 
-	logger, err := log.NewZapLogger(log.NewLevel(logLevel))
-	require.NoError(t, err)
-
 	blockchain := blockchain.New(
-		synchronizerDatabase,
+		genesisDatabase.Copy(),
 		network,
 		blockchain.WithNewState(statetestutils.UseNewState()),
 	)
 
-	wg := gosync.WaitGroup{}
-	ctx, cancel := context.WithCancel(t.Context())
-	t.Cleanup(wg.Wait)
-	t.Cleanup(cancel)
-	wg.Go(func() {
-		synchronizer := sync.New(
-			blockchain,
-			dataSource,
-			nil,
-			logger,
-			sync.WithPreConfirmed(preconfirmed.WithPollInterval(0)),
-			sync.WithBroadcasterKind(broadcastertestutils.Kind()),
-		)
-		require.NoError(t, synchronizer.Run(ctx))
-	})
-
 	return blockGenerator, dataSource, blockchain
+}
+
+// startSynchronizer runs a synchronizer until ctx is cancelled and returns Run's result.
+func startSynchronizer(
+	t *testing.T,
+	ctx context.Context,
+	bc *blockchain.Blockchain,
+	dataSource sync.DataSource,
+	listener sync.EventListener,
+	opts ...sync.Option,
+) <-chan error {
+	t.Helper()
+
+	logger, err := log.NewZapLogger(log.NewLevel(logLevel))
+	require.NoError(t, err)
+
+	opts = append([]sync.Option{
+		sync.WithPreConfirmed(preconfirmed.WithPollInterval(0)),
+		sync.WithBroadcasterKind(broadcastertestutils.Kind()),
+	}, opts...)
+	synchronizer := sync.New(bc, dataSource, nil, logger, opts...)
+	if listener != nil {
+		synchronizer.WithListener(listener)
+	}
+
+	result := make(chan error, 1)
+	go func() { result <- synchronizer.Run(ctx) }()
+	return result
+}
+
+func requireRunResult(t *testing.T, result <-chan error) error {
+	t.Helper()
+
+	select {
+	case err := <-result:
+		return err
+	case <-time.After(waitTimeout):
+		require.FailNow(t, "synchronizer did not stop")
+		return nil
+	}
 }
 
 func requireBlocks(t *testing.T, blockchain *blockchain.Blockchain, blocks []sync.CommittedBlock) {
@@ -364,4 +401,117 @@ func TestReorgDetection(t *testing.T) {
 	t.Run("Fork is shorter than local chain", func(t *testing.T) {
 		testReorgWithImmediateReplacement(t, genesisDatabase, genesisBlock, 10, 5)
 	})
+}
+
+func TestReorgL1Finality(t *testing.T) {
+	genesisDatabase, genesisBlock := initGenesis(t)
+
+	const (
+		forkPoint   = 10 // the last block both chains share
+		localLength = 5  // the local chain is 0..15
+	)
+	l1HeadAt := func(n uint64) *uint64 { return &n }
+
+	tests := []struct {
+		name        string
+		l1Head      *uint64 // nil: no L1 head stored
+		forkLength  int     // blocks the data source has above the fork point
+		wantRefused bool
+	}{
+		{name: "fork longer, L1 head at the fork point", l1Head: l1HeadAt(forkPoint), forkLength: 6},
+		{name: "fork shorter, L1 head at the fork point", l1Head: l1HeadAt(forkPoint), forkLength: 3},
+		{
+			name:        "fork longer, first block off the fork is L1-accepted",
+			l1Head:      l1HeadAt(forkPoint + 1),
+			forkLength:  6,
+			wantRefused: true,
+		},
+		{
+			name:        "fork shorter, first block off the fork is L1-accepted",
+			l1Head:      l1HeadAt(forkPoint + 1),
+			forkLength:  3,
+			wantRefused: true,
+		},
+		{
+			name:        "fork as long, two blocks off the fork are L1-accepted",
+			l1Head:      l1HeadAt(forkPoint + 2),
+			forkLength:  localLength,
+			wantRefused: true,
+		},
+		{
+			name:        "L1 head above the local head",
+			l1Head:      l1HeadAt(100),
+			forkLength:  6,
+			wantRefused: true,
+		},
+		{name: "no L1 head", forkLength: 6},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			oldFork, dataSource, bc := newFixture(t, genesisDatabase, genesisBlock)
+
+			var reverted atomic.Int64
+			listener := &sync.SelectiveListener{OnReorgCb: func(uint64) { reverted.Add(1) }}
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			result := startSynchronizer(
+				t, ctx, bc, dataSource, listener, sync.WithL1Finality(true),
+			)
+			requireBlocks(t, bc, oldFork.blocks)
+
+			newFork := oldFork.clone()
+			oldFork.mine(t, dataSource, localLength)
+			requireBlocks(t, bc, oldFork.blocks)
+
+			if tt.l1Head != nil {
+				require.NoError(t, bc.SetL1Head(&core.L1Head{
+					BlockNumber: *tt.l1Head,
+					BlockHash:   new(felt.Felt),
+					StateRoot:   new(felt.StateRootHash),
+				}))
+			}
+			newFork.mine(t, dataSource, tt.forkLength)
+
+			if tt.wantRefused {
+				require.ErrorIs(t, requireRunResult(t, result), sync.ErrReorgBelowL1Head)
+				requireBlocks(t, bc, oldFork.blocks)
+				assert.Zero(t, reverted.Load())
+				return
+			}
+
+			requireBlocks(t, bc, newFork.blocks)
+			assert.Equal(t, int64(localLength), reverted.Load())
+			cancel()
+			require.NoError(t, requireRunResult(t, result))
+		})
+	}
+}
+
+func TestReorgStopsWhenCancelled(t *testing.T) {
+	genesisDatabase, genesisBlock := initGenesis(t)
+	oldFork, dataSource, bc := newFixture(t, genesisDatabase, genesisBlock)
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var reverted atomic.Int64
+	listener := &sync.SelectiveListener{OnReorgCb: func(uint64) {
+		reverted.Add(1)
+		cancel()
+	}}
+	result := startSynchronizer(t, ctx, bc, dataSource, listener)
+	requireBlocks(t, bc, oldFork.blocks)
+
+	newFork := oldFork.clone()
+	oldFork.mine(t, dataSource, 5)
+	requireBlocks(t, bc, oldFork.blocks)
+
+	// The reorg would revert blocks 15 down to 11; the context is cancelled at the first.
+	newFork.mine(t, dataSource, 6)
+	require.NoError(t, requireRunResult(t, result))
+
+	assert.Equal(t, int64(1), reverted.Load())
+	height, err := bc.Height()
+	require.NoError(t, err)
+	assert.Equal(t, uint64(len(oldFork.blocks)-2), height)
 }
