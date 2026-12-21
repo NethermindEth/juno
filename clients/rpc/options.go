@@ -12,6 +12,7 @@ type options struct {
 	maxRetries int
 	maxWait    time.Duration
 	minWait    time.Duration
+	sizeLimit  int64
 	userAgent  string
 	listener   EventListener
 }
@@ -23,6 +24,7 @@ func defaultOptions() options {
 		maxRetries: defaultMaxRetries,
 		maxWait:    defaultMaxWait,
 		minWait:    defaultMinWait,
+		sizeLimit:  defaultMaxResponseSize,
 		userAgent:  "",
 		listener:   &SelectiveListener{OnResponseCb: nil},
 	}
@@ -46,4 +48,10 @@ func WithMaxWait(d time.Duration) Option {
 
 func WithMinWait(d time.Duration) Option {
 	return func(o *options) { o.minWait = d }
+}
+
+// WithMaxResponseSize sets the largest answer, in decoded bytes, that the client reads. It must
+// be positive.
+func WithMaxResponseSize(bytes int64) Option {
+	return func(o *options) { o.sizeLimit = bytes }
 }

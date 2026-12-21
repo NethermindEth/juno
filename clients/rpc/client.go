@@ -27,6 +27,7 @@ type Client struct {
 	maxRetries int
 	maxWait    time.Duration
 	minWait    time.Duration
+	sizeLimit  int64
 	logger     log.StructuredLogger
 	listener   EventListener
 }
@@ -48,9 +49,10 @@ func New(
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.MaxIdleConnsPerHost = maxIdleConnsPerHost
 	dialOpts := []gethrpc.ClientOption{
-		gethrpc.WithHTTPClient(&http.Client{Transport: transport}),
-		// Classes can be 16 MB, so the WebSocket read limit is lifted.
-		gethrpc.WithWebsocketMessageSizeLimit(0),
+		gethrpc.WithHTTPClient(&http.Client{
+			Transport: limitedTransport{base: transport, limit: o.sizeLimit},
+		}),
+		gethrpc.WithWebsocketMessageSizeLimit(o.sizeLimit),
 	}
 	if o.userAgent != "" {
 		dialOpts = append(dialOpts, gethrpc.WithHeader("User-Agent", o.userAgent))
@@ -66,6 +68,7 @@ func New(
 		maxRetries: o.maxRetries,
 		maxWait:    o.maxWait,
 		minWait:    o.minWait,
+		sizeLimit:  o.sizeLimit,
 		logger:     logger,
 		listener:   o.listener,
 	}
@@ -93,7 +96,7 @@ func (c *Client) Call[P params, R any](ctx context.Context, m method[P, R], p P)
 	var result R
 	retries, wait := 0, c.minWait
 	for {
-		err := c.send(ctx, m, p, &result)
+		err := c.sizeLimitError(c.send(ctx, m, p, &result))
 		if err == nil {
 			return &result, nil
 		}
