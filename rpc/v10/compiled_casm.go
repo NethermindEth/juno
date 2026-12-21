@@ -1,7 +1,9 @@
 package rpcv10
 
 import (
-	"encoding/json"
+	jsonv1 "encoding/json"
+	"encoding/json/jsontext"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 
@@ -29,11 +31,28 @@ type EntryPointsByType struct {
 type CompiledCasmResponse struct {
 	EntryPointsByType EntryPointsByType `json:"entry_points_by_type"`
 	// can't use felt.Felt here because prime is larger than felt
-	Prime                  string                `json:"prime"`
-	CompilerVersion        string                `json:"compiler_version"`
-	Bytecode               felt.Slice[felt.Felt] `json:"bytecode"`
-	Hints                  json.RawMessage       `json:"hints"`
-	BytecodeSegmentLengths []int                 `json:"bytecode_segment_lengths,omitempty"`
+	Prime                  string                 `json:"prime"`
+	CompilerVersion        string                 `json:"compiler_version"`
+	Bytecode               felt.Slice[felt.Felt]  `json:"bytecode"`
+	Hints                  jsonv1.RawMessage      `json:"hints"`
+	BytecodeSegmentLengths BytecodeSegmentLengths `json:"bytecode_segment_lengths,omitempty"`
+}
+
+// BytecodeSegmentLengths is the flat list of bytecode segment lengths the spec defines. Decoding
+// also accepts a bare number, the compiler's form for bytecode that is a single segment, and
+// reads it as a one-element list. Pathfinder serves that form for empty classes.
+type BytecodeSegmentLengths []int
+
+func (l *BytecodeSegmentLengths) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	if dec.PeekKind() == '0' {
+		var length int
+		if err := json.UnmarshalDecode(dec, &length); err != nil {
+			return err
+		}
+		*l = BytecodeSegmentLengths{length}
+		return nil
+	}
+	return json.UnmarshalDecode(dec, (*[]int)(l))
 }
 
 // CompiledCasm receives a class hash and returns the compiled cairo assembly (CASM)

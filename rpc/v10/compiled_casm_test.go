@@ -1,6 +1,7 @@
 package rpcv10_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"math/big"
 	"testing"
@@ -105,5 +106,61 @@ func TestCompiledCasm(t *testing.T) {
 		assert.Equal(t, []string{"range_check"}, resp.EntryPointsByType.External[0].Builtins)
 		assert.Equal(t, fmt.Sprintf("0x%x", big.NewInt(123)), resp.Prime)
 		assert.Equal(t, "1.0.0", resp.CompilerVersion)
+	})
+}
+
+// The RPC-sync client decodes answers with encoding/json (go-ethereum's client), and the server
+// encodes them with it.
+func TestCompiledCasmResponseBytecodeSegmentLengths(t *testing.T) {
+	decode := func(field string) (rpc.CompiledCasmResponse, error) {
+		var casm rpc.CompiledCasmResponse
+		err := json.Unmarshal([]byte(`{"bytecode":[],"hints":[]`+field+`}`), &casm)
+		return casm, err
+	}
+
+	t.Run("decodes", func(t *testing.T) {
+		tests := []struct {
+			name  string
+			field string
+			want  rpc.BytecodeSegmentLengths
+		}{
+			{
+				"bare zero, as Pathfinder serves empty classes",
+				`,"bytecode_segment_lengths":0`,
+				rpc.BytecodeSegmentLengths{0},
+			},
+			{"bare length", `,"bytecode_segment_lengths":15410`, rpc.BytecodeSegmentLengths{15410}},
+			{"list", `,"bytecode_segment_lengths":[3,4]`, rpc.BytecodeSegmentLengths{3, 4}},
+			{"absent", ``, nil},
+			{"null", `,"bytecode_segment_lengths":null`, nil},
+		}
+		for _, test := range tests {
+			t.Run(test.name, func(t *testing.T) {
+				casm, err := decode(test.field)
+				require.NoError(t, err)
+				assert.Equal(t, test.want, casm.BytecodeSegmentLengths)
+			})
+		}
+	})
+
+	t.Run("rejects", func(t *testing.T) {
+		for _, value := range []string{`"0"`, `{}`, `[[1],2]`, `1.5`} {
+			t.Run(value, func(t *testing.T) {
+				_, err := decode(`,"bytecode_segment_lengths":` + value)
+				require.Error(t, err)
+			})
+		}
+	})
+
+	t.Run("encodes as a list", func(t *testing.T) {
+		data, err := json.Marshal(rpc.CompiledCasmResponse{
+			BytecodeSegmentLengths: rpc.BytecodeSegmentLengths{0},
+		})
+		require.NoError(t, err)
+		assert.Contains(t, string(data), `"bytecode_segment_lengths":[0]`)
+
+		data, err = json.Marshal(rpc.CompiledCasmResponse{})
+		require.NoError(t, err)
+		assert.NotContains(t, string(data), "bytecode_segment_lengths")
 	})
 }

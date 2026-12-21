@@ -152,6 +152,30 @@ func TestAdaptClassSegmentLengths(t *testing.T) {
 	}
 }
 
+// Pathfinder v0.24.2's answer to starknet_getCompiledCasm for the empty sepolia class
+// 0x57ac77d172deb9c4f72c1bca90f74c8b8f0610f10237b4d1875f8394b6dc582, declared in block 57,431. It
+// carries the compiler's bare number where the spec has a list of segment lengths.
+const pathfinderEmptyCasm = `{"bytecode":[],"bytecode_segment_lengths":0,` +
+	`"compiler_version":"2.10.0",` +
+	`"entry_points_by_type":{"CONSTRUCTOR":[],"EXTERNAL":[],"L1_HANDLER":[]},"hints":[],` +
+	`"prime":"0x800000000000011000000000000000000000000000000000000000000000001"}`
+
+func TestAdaptClassPathfinderEmptyClass(t *testing.T) {
+	var casm rpcv10.CompiledCasmResponse
+	require.NoError(t, json.Unmarshal([]byte(pathfinderEmptyCasm), &casm))
+
+	adapted, err := rpc2core.AdaptClass(sierraClass(rpcv10.ClassEntryPointsByType{}), &casm)
+	require.NoError(t, err)
+
+	compiled := adapted.(*core.SierraClass).Compiled
+	assert.Equal(t, core.SegmentLengths{Length: 0}, compiled.BytecodeSegmentLengths)
+	// The compiled class hash that block 57,431 declares for the class.
+	declared := felt.NewUnsafeFromString[felt.CasmClassHash](
+		"0x317d3ac2cf840e487b6d0014a75f0cf507dff0bc143c710388e323487089bfa",
+	)
+	assert.Equal(t, *declared, compiled.Hash(core.HashVersionV1))
+}
+
 func TestAdaptClassErrors(t *testing.T) {
 	index := uint64(0)
 	program := "program"
