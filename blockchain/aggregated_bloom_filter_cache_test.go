@@ -380,3 +380,51 @@ func TestMatchedBlockIterator_MatchAllSkipsBloomLookups(t *testing.T) {
 		require.ErrorIs(t, err, blockchain.ErrAggregatedBloomFilterFallbackNil)
 	})
 }
+
+// A block is inserted into the running filter before the batch that stores it is committed. When
+// that block completes a window, readers must still find the events of the blocks before it.
+func TestMatchedBlockIterator_WindowCompletedBeforeCommit(t *testing.T) {
+	database := memory.New()
+	filter := core.NewAggregatedFilter(0)
+	runningFilter := core.NewRunningEventFilterHot(database, &filter, 0)
+
+	addr := felt.Random[felt.Address]()
+	windowEnd := core.NumBlocksPerFilter - 1
+	eventBlock := windowEnd - 1
+	for blockNumber := range windowEnd {
+		blockBloom := bloom.New(core.EventsBloomLength, core.EventsBloomHashFuncs)
+		if blockNumber == eventBlock {
+			addrBytes := addr.Bytes()
+			blockBloom.Add(addrBytes[:])
+		}
+		require.NoError(t, runningFilter.Insert(blockBloom, blockNumber))
+	}
+
+	cache := blockchain.NewAggregatedBloomCache(1)
+	cache.WithFallback(
+		func(blockchain.EventFiltersCacheKey) (core.AggregatedBloomFilterView, error) {
+			return core.GetAggregatedBloomFilterView(database, 0, windowEnd)
+		},
+	)
+	matcher := blockchain.NewEventMatcher([]felt.Address{addr}, nil)
+	requireEventFound := func() {
+		t.Helper()
+		it, err := cache.NewMatchedBlockIterator(
+			eventBlock, eventBlock, 0, &matcher, runningFilter,
+		)
+		require.NoError(t, err)
+		blockNumber, ok, err := it.Next()
+		require.NoError(t, err)
+		require.True(t, ok)
+		require.Equal(t, eventBlock, blockNumber)
+	}
+	requireEventFound()
+
+	batch := database.NewBatch()
+	emptyBloom := bloom.New(core.EventsBloomLength, core.EventsBloomHashFuncs)
+	require.NoError(t, runningFilter.InsertWithBatch(batch, emptyBloom, windowEnd))
+	requireEventFound()
+
+	require.NoError(t, batch.Write())
+	requireEventFound()
+}
