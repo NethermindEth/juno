@@ -1,13 +1,18 @@
 package blockchain_test
 
 import (
+	"bytes"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/NethermindEth/juno/blockchain"
 	"github.com/NethermindEth/juno/blockchain/networks"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/db/memory"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -106,19 +111,13 @@ func reorgTestCountEvents(
 	return len(evs)
 }
 
-func reorgTestMustHeadHash(t *testing.T, chain *blockchain.Blockchain) *felt.Felt {
-	t.Helper()
-	h, err := chain.HeadsHeader()
-	require.NoError(t, err)
-	return h.Hash
-}
-
 func TestRevertAcrossBloomWindow_SyncContinuesAfterRestart(t *testing.T) {
+	t.Parallel()
 	last := core.NumBlocksPerFilter - 1
 	database := memory.New()
 	chain := blockchain.New(database, &networks.Integration)
 	parent := new(felt.Felt)
-	for n := uint64(0); n <= last+1; n++ {
+	for n := range last + 2 {
 		parent = reorgTestFinaliseBlock(t, chain, n, parent, nil, nil, 0)
 	}
 
@@ -133,6 +132,7 @@ func TestRevertAcrossBloomWindow_SyncContinuesAfterRestart(t *testing.T) {
 }
 
 func TestGetEvents_ReplacementBlockAfterReorg(t *testing.T) {
+	t.Parallel()
 	database := memory.New()
 	network := &networks.Integration
 	chain := blockchain.New(database, network)
@@ -144,12 +144,12 @@ func TestGetEvents_ReplacementBlockAfterReorg(t *testing.T) {
 	last := core.NumBlocksPerFilter - 1
 
 	parent := new(felt.Felt)
-	for n := uint64(0); n < last; n++ {
+	for n := range last {
 		parent = reorgTestFinaliseBlock(t, chain, n, parent, nil, nil, 0)
 	}
 	parentOfLast := parent
-	reorgTestFinaliseBlock(t, chain, last, parentOfLast, &addrA, &keyA, 1)
-	reorgTestFinaliseBlock(t, chain, last+1, reorgTestMustHeadHash(t, chain), nil, nil, 0)
+	lastHash := reorgTestFinaliseBlock(t, chain, last, parentOfLast, &addrA, &keyA, 1)
+	reorgTestFinaliseBlock(t, chain, last+1, lastHash, nil, nil, 0)
 
 	// Populate AggregatedBloomFilterCache for [0, last] while last+1 is head.
 	require.Equal(t, 1, reorgTestCountEvents(t, chain, addrA, keyA, last+1))
@@ -157,8 +157,77 @@ func TestGetEvents_ReplacementBlockAfterReorg(t *testing.T) {
 	// Reorg across the window boundary and replace block `last`.
 	require.NoError(t, chain.RevertHead())
 	require.NoError(t, chain.RevertHead())
-	reorgTestFinaliseBlock(t, chain, last, parentOfLast, &addrB, &keyB, 2)
-	reorgTestFinaliseBlock(t, chain, last+1, reorgTestMustHeadHash(t, chain), nil, nil, 0)
+	lastHash = reorgTestFinaliseBlock(t, chain, last, parentOfLast, &addrB, &keyB, 2)
+	reorgTestFinaliseBlock(t, chain, last+1, lastHash, nil, nil, 0)
+
+	require.Equal(t, 1, reorgTestCountEvents(t, chain, addrB, keyB, last+1))
+	require.Equal(t, 0, reorgTestCountEvents(t, chain, addrA, keyA, last+1))
+}
+
+type bloomPauseDB struct {
+	db.KeyValueStore
+	targetKey []byte
+	paused    atomic.Bool
+	loaded    chan struct{}
+	resume    chan struct{}
+}
+
+func (p *bloomPauseDB) Get(key []byte, cb func([]byte) error) error {
+	err := p.KeyValueStore.Get(key, cb)
+	if err == nil && bytes.Equal(key, p.targetKey) && p.paused.CompareAndSwap(false, true) {
+		close(p.loaded)
+		<-p.resume
+	}
+	return err
+}
+
+func TestGetEvents_CacheResetDuringFallbackLoad(t *testing.T) {
+	t.Parallel()
+	last := core.NumBlocksPerFilter - 1
+	wrapped := &bloomPauseDB{
+		KeyValueStore: memory.New(),
+		targetKey:     db.AggregatedBloomFilterKey(0, last),
+		loaded:        make(chan struct{}),
+		resume:        make(chan struct{}),
+	}
+	chain := blockchain.New(wrapped, &networks.Integration)
+
+	addrA := felt.FromUint64[felt.Address](0xa)
+	keyA := felt.FromUint64[felt.Felt](0xaa)
+	addrB := felt.FromUint64[felt.Address](0xb)
+	keyB := felt.FromUint64[felt.Felt](0xbb)
+
+	parent := new(felt.Felt)
+	for n := range last {
+		parent = reorgTestFinaliseBlock(t, chain, n, parent, nil, nil, 0)
+	}
+	parentOfLast := parent
+	lastHash := reorgTestFinaliseBlock(t, chain, last, parentOfLast, &addrA, &keyA, 1)
+	reorgTestFinaliseBlock(t, chain, last+1, lastHash, nil, nil, 0)
+
+	var wg sync.WaitGroup
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		f, err := chain.EventFilter([]felt.Address{addrA}, [][]felt.Felt{{keyA}},
+			func() (blockchain.PreConfirmedReader, error) { return nil, nil })
+		if !assert.NoError(t, err) {
+			return
+		}
+		defer f.Close()
+		assert.NoError(t, f.SetRangeEndBlockByNumber(blockchain.EventFilterFrom, 0))
+		assert.NoError(t, f.SetRangeEndBlockByNumber(blockchain.EventFilterTo, last+1))
+		_, _, err = f.Events(nil, 1000)
+		assert.NoError(t, err)
+	}()
+
+	<-wrapped.loaded
+	require.NoError(t, chain.RevertHead())
+	require.NoError(t, chain.RevertHead())
+	lastHash = reorgTestFinaliseBlock(t, chain, last, parentOfLast, &addrB, &keyB, 2)
+	reorgTestFinaliseBlock(t, chain, last+1, lastHash, nil, nil, 0)
+	close(wrapped.resume)
+	wg.Wait()
 
 	require.Equal(t, 1, reorgTestCountEvents(t, chain, addrB, keyB, last+1))
 	require.Equal(t, 0, reorgTestCountEvents(t, chain, addrA, keyA, last+1))
