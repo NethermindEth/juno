@@ -2,26 +2,34 @@ package felt
 
 // Phantom kinds: each alias below is a distinct type with the full Typed method set.
 type (
-	feltKind               struct{}
-	addressKind            struct{}
-	hashKind               struct{}
-	classHashKind          struct{}
-	sierraClassHashKind    struct{}
-	casmClassHashKind      struct{}
-	transactionHashKind    struct{}
+	feltKind struct{}
+
+	addressKind struct{}
+
+	hashKind            struct{}
+	classHashKind       struct{}
+	sierraClassHashKind struct{}
+	casmClassHashKind   struct{}
+	transactionHashKind struct{}
+	blockHashKind       struct{}
+
 	stateRootHashKind      struct{}
 	transactionVersionKind struct{}
 )
 
 type (
 	// Felt is the untyped field element.
-	Felt               = Typed[feltKind]
-	Address            = Typed[addressKind]
-	Hash               = Typed[hashKind]
-	ClassHash          = Typed[classHashKind]
-	SierraClassHash    = Typed[sierraClassHashKind]
-	CasmClassHash      = Typed[casmClassHashKind]
-	TransactionHash    = Typed[transactionHashKind]
+	Felt = Typed[feltKind]
+
+	Address = Typed[addressKind]
+
+	Hash            = Typed[hashKind]
+	ClassHash       = Typed[classHashKind]
+	SierraClassHash = Typed[sierraClassHashKind]
+	CasmClassHash   = Typed[casmClassHashKind]
+	TransactionHash = Typed[transactionHashKind]
+	BlockHash       = Typed[blockHashKind]
+
 	StateRootHash      = Typed[stateRootHashKind]
 	TransactionVersion = Typed[transactionVersionKind]
 )
