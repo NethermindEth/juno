@@ -128,7 +128,6 @@ import ConfigOptions from "./_config-options.md";
 <ConfigOptions />
 ```
 
-
 ## Subcommands
 
 Juno provides several subcommands to perform specific tasks or operations. Here are the available ones:
