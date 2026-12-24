@@ -199,3 +199,22 @@ func (d *Devnet) Submit(t testing.TB, transactions ...Transaction) {
 		require.Equal(t, transaction.Hash, added.TransactionHash)
 	}
 }
+
+// NewWithTransferAndRevert returns a devnet whose second block contains a successful transfer
+// followed by a reverted transaction.
+func NewWithTransferAndRevert(t testing.TB, version Version) (*Devnet, Transaction, Transaction) {
+	t.Helper()
+	node := New(t, version)
+	sender := node.Account(t, "0x101")
+	const recipientAddress = 0x105
+	const transferAmount = 1000
+	recipient := felt.FromUint64[felt.Address](recipientAddress)
+	transfer := sender.InvokeV3(t, 0, TransferSTRK(&recipient, transferAmount))
+	reverted := sender.InvokeV3(t, 1, Invocation{
+		To:       STRKAddress,
+		Selector: Selector("no_such_function"),
+	})
+	node.Submit(t, transfer, reverted)
+	node.MakeBlock(t)
+	return node, transfer, reverted
+}
