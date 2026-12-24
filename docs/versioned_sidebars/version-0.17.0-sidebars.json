@@ -11,6 +11,7 @@
         "configuring",
         "updating",
         "snapshots",
+        "rpc-sync",
         "remote-database"
       ]
     },
