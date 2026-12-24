@@ -590,6 +590,7 @@ Below is a list of all configuration options available in Juno, along with their
 | `db-cache-size` | `1024` | Determines the amount of memory (in megabytes) allocated for caching data in the database |
 | `db-compaction-concurrency` |  | DB compaction concurrency range. Format: N (lower=1, upper=N) or M,N (lower=M, upper=N). Default: 1,GOMAXPROCS/2 |
 | `db-compression` | `zstd` | Database compression profile. Options: zstd, snappy, minlz. Use zstd for low storage |
+| `db-fast-decoder` | `false` | Use an experimental, faster decoder when reading data from the database |
 | `db-max-handles` | `half of process fd limit (min 1024, max 1048576)` | A soft limit on the number of open files that can be used by the DB. When not set, defaults to half of the process fd limit (min 1024, max 1048576) |
 | `db-memtable-count` | `2` | Determines the number of memtables the database can queue before stalling writes |
 | `db-memtable-size` | `256` | Determines the amount of memory (in MBs) allocated for database memtables |
@@ -670,6 +671,7 @@ Below is a list of all configuration options available in Juno, along with their
 | `config` |  | The YAML configuration file |
 | `new-state` | `false` | EXPERIMENTAL: Use the new state package implementation |
 | `plugin-path` |  | Path to the plugin .so file |
+| `use-broadcast` | `false` | EXPERIMENTAL: Route event streams through the ring-buffer broadcaster instead of feeds |
 
 ## Subcommands
 
@@ -1389,6 +1391,50 @@ Replace `<YOUR-ETH-NODE>` with your Ethereum node WebSocket URL, and make sure i
 :::tip
 These examples use Docker. For other ways to run Juno (standalone binary, building from source) and more configuration details, see the [Installation](running-juno) guide.
 :::
+
+---
+
+# RPC Sync
+
+Source: https://juno.nethermind.io/rpc-sync
+
+# RPC Sync
+
+Use the `--rpc-sync-url` flag to sync from any other RPC-compliant node. Make sure that this is a node that you **trust**: the feature has basic protections (the same as when syncing from the Feeder Gateway), but there is a **strong assumption** that the linked node is well behaved.
+
+The URL should point to a JSON-RPC v0.10 endpoint (_examples:_ `http://<host>:6060/v0_10` or `ws://<host>:6061/v0_10`).
+
+Note that the Feeder Gateway will still be used to some degree:
+- When a transaction is sent through the node, it will be forwarded to the Feeder Gateway.
+- Once the node is synced, it will start fetching pre-confirmed blocks directly from the Feeder Gateway.
+
+Additionally, gateway timeouts (set via `--gw-timeouts` or the `/feeder/timeouts` endpoint) are shared between the linked node and the Feeder Gateway.
+
+```bash
+./build/juno --network sepolia \
+    --rpc-sync-url http://<host>:6060/v0_10 \
+    --db-path /var/lib/juno
+```
+
+## Behaviour
+
+Once Juno starts, it will check that the linked RPC node serves the expected network (`mainnet` or `sepolia`), that it supports RPC v0.10 and that it has not pruned the next block Juno needs; otherwise, Juno will refuse to start. It is possible for RPC Sync to work with a pruned node that still has the blocks Juno needs, but we **highly recommend** linking to a node with a full database.
+
+Once these initial checks are done, the node will proceed to make RPC requests to the linked node until it is fully synced. Once it is fully synced, its behaviour will depend on the RPC Sync **mode** used.
+
+## RPC Sync Mode
+
+Use the `--rpc-sync-mode` flag to change how the node behaves towards its linked node.
+
+- In the `follow` mode (the default), the node syncs all of its blocks from the linked RPC node. For _example_, when you have multiple nodes, only one needs to connect to the Feeder Gateway to fetch the latest blocks, and all the other nodes can sync from that one. In this setup, only one node puts load on the Feeder Gateway.
+- The `catch-up` mode behaves similarly to `follow`, except that once the node has stored the latest block held by the linked node, it **switches back** to syncing from the Feeder Gateway for the rest of the run. For _example_, when one node is a few days behind the other nodes in the same setup, it can quickly catch up from any of them and then switch to normal Feeder Gateway syncing.
+
+```bash
+./build/juno --network sepolia \
+    --rpc-sync-url http://<host>:6060/v0_10 \
+    --rpc-sync-mode catch-up \
+    --db-path /var/lib/juno
+```
 
 ---
 
