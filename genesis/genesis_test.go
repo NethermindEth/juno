@@ -118,7 +118,7 @@ func TestGenesisStateDiff(t *testing.T) {
 			Txns: []rpcv10.Transaction{{
 				Hash:                felt.NewFromUint64[felt.TransactionHash](1),
 				Type:                rpcv10.TxnDeployAccount,
-				Version:             felt.NewFromUint64[felt.Felt](1),
+				Version:             felt.NewFromUint64[felt.TransactionVersion](1),
 				Nonce:               new(felt.Zero[felt.Felt]()),
 				MaxFee:              new(felt.Zero[felt.Felt]()),
 				ClassHash:           classHash,
