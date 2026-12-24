@@ -15,9 +15,10 @@ import (
 
 // PreConfirmedSource serves pending updates supplied by the test.
 type PreConfirmedSource struct {
-	Number uint64
-	Latest starknet.PreConfirmedUpdate
-	Blocks map[uint64]starknet.PreConfirmedBlock
+	Number  uint64
+	Latest  starknet.PreConfirmedUpdate
+	Blocks  map[uint64]starknet.PreConfirmedBlock
+	Classes map[felt.ClassHash]core.ClassDefinition
 }
 
 func (s *PreConfirmedSource) PreConfirmedBlockLatest(
@@ -36,9 +37,12 @@ func (s *PreConfirmedSource) PreConfirmedBlockByNumber(
 	return block, nil
 }
 
-func (*PreConfirmedSource) Class(
+func (s *PreConfirmedSource) Class(
 	_ context.Context, hash *felt.ClassHash,
 ) (core.ClassDefinition, error) {
+	if class, ok := s.Classes[*hash]; ok {
+		return class, nil
+	}
 	return nil, fmt.Errorf("unexpected fixture class request for %s", hash)
 }
 
