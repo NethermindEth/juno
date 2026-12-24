@@ -183,7 +183,7 @@ func (p *Poller) Run(ctx context.Context) {
 			return
 
 		case respCh := <-p.requestSync.ListenRequests():
-			if err := p.poll(ctx); err != nil {
+			if err := p.PollOnce(ctx); err != nil {
 				p.reportPollError(err)
 				p.requestSync.SignalFailure(respCh)
 				continue
@@ -193,7 +193,7 @@ func (p *Poller) Run(ctx context.Context) {
 
 		case <-ticker.C:
 			respCh := p.requestSync.SelfRequest()
-			if err := p.poll(ctx); err != nil {
+			if err := p.PollOnce(ctx); err != nil {
 				p.reportPollError(err)
 				p.requestSync.SignalFailure(respCh)
 				continue
@@ -203,7 +203,9 @@ func (p *Poller) Run(ctx context.Context) {
 	}
 }
 
-func (p *Poller) poll(ctx context.Context) error {
+// PollOnce fetches and applies pre-confirmed updates. Call it only from the poller goroutine
+// or to drive a poller manually while Run is stopped.
+func (p *Poller) PollOnce(ctx context.Context) error {
 	height, err := p.blockchain.Height()
 	if err != nil {
 		return fmt.Errorf("reading chain height: %w", err)

@@ -15,7 +15,6 @@ import (
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/crypto"
 	"github.com/NethermindEth/juno/core/felt"
-	"github.com/NethermindEth/juno/core/pending"
 	statetestutils "github.com/NethermindEth/juno/core/state/testutils"
 	"github.com/NethermindEth/juno/core/trie"
 	"github.com/NethermindEth/juno/core/trie2"
@@ -25,6 +24,7 @@ import (
 	"github.com/NethermindEth/juno/db/memory"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mocks"
+	"github.com/NethermindEth/juno/rpc/devnet"
 	"github.com/NethermindEth/juno/rpc/rpccore"
 	rpc "github.com/NethermindEth/juno/rpc/v10"
 	"github.com/NethermindEth/juno/sync"
@@ -138,64 +138,6 @@ func TestStorageAt(t *testing.T) {
 			)
 			assert.Equal(t, rpccore.ErrInternal.CloneWithData(internalErr), rpcErr)
 		})
-
-		t.Run("blockID - pre_confirmed", func(t *testing.T) {
-			preConfirmedStateDiff := core.EmptyStateDiff()
-			preConfirmedStateDiff.
-				StorageDiffs[targetAddress] = map[felt.Felt]*felt.Felt{targetSlot: &expectedStorage}
-			preConfirmedStateDiff.
-				DeployedContracts[targetAddress] = felt.NewFromUint64[felt.ClassHash](123456789)
-
-			preConfirmed := pending.PreConfirmed{
-				Block: &core.Block{
-					Header: &core.Header{
-						Number: 2,
-					},
-				},
-				StateUpdate: &core.StateUpdate{
-					StateDiff: &preConfirmedStateDiff,
-				},
-			}
-			mockSyncReader.EXPECT().RequestPreConfirmedChain().Return(mustNewChain(t, &preConfirmed), nil)
-			mockReader.EXPECT().StateAtBlockNumber(preConfirmed.Block.Number-1).
-				Return(mockState, nopCloser, nil)
-			preConfirmedID := rpc.BlockIDPreConfirmed()
-			result, rpcErr := handler.StorageAt(&targetAddress, &targetSlot, &preConfirmedID, noFlags)
-			require.Nil(t, rpcErr)
-			validateStorageAtJSON(t, result, noFlags.IncludeLastUpdateBlock)
-		})
-
-		t.Run("blockID - pre_confirmed multi-block chain returns tip storage", func(t *testing.T) {
-			oldStorage := felt.NewFromUint64[felt.Felt](999)
-
-			targetAddress := targetAddress
-			baseStateDiff := core.EmptyStateDiff()
-			baseStateDiff.StorageDiffs[targetAddress] = map[felt.Felt]*felt.Felt{targetSlot: oldStorage}
-			baseStateDiff.DeployedContracts[targetAddress] = felt.NewFromUint64[felt.ClassHash](123456789)
-
-			tipStateDiff := core.EmptyStateDiff()
-			tipStateDiff.StorageDiffs[targetAddress] = map[felt.Felt]*felt.Felt{
-				targetSlot: &expectedStorage,
-			}
-
-			baseEntry := &pending.PreConfirmed{
-				Block:       &core.Block{Header: &core.Header{Number: 2}},
-				StateUpdate: &core.StateUpdate{StateDiff: &baseStateDiff},
-			}
-			tipEntry := &pending.PreConfirmed{
-				Block:       &core.Block{Header: &core.Header{Number: 3}},
-				StateUpdate: &core.StateUpdate{StateDiff: &tipStateDiff},
-			}
-			mockSyncReader.EXPECT().RequestPreConfirmedChain().
-				Return(mustNewChain(t, baseEntry, tipEntry), nil)
-			mockReader.EXPECT().StateAtBlockNumber(uint64(1)).Return(mockState, nopCloser, nil)
-
-			preConfirmedID := rpc.BlockIDPreConfirmed()
-			result, rpcErr := handler.StorageAt(&targetAddress, &targetSlot, &preConfirmedID, noFlags)
-			require.Nil(t, rpcErr)
-			assert.Equal(t, expectedStorage, result.Value)
-			validateStorageAtJSON(t, result, noFlags.IncludeLastUpdateBlock)
-		})
 	})
 
 	t.Run("with IncludeLastUpdateBlock flag", func(t *testing.T) {
@@ -267,121 +209,6 @@ func TestStorageAt(t *testing.T) {
 			result, rpcErr := handler.StorageAt(&targetAddress, &targetSlot, &blockID, flags)
 			require.Nil(t, rpcErr)
 			validateStorageAtJSON(t, result, flags.IncludeLastUpdateBlock)
-		})
-
-		t.Run("blockID - pre_confirmed", func(t *testing.T) {
-			preConfirmedBlockNumber := uint64(3)
-			lastUpdateBlockNum := uint64(1)
-
-			preConfirmed := pending.PreConfirmed{
-				Block: &core.Block{
-					Header: &core.Header{
-						Number: preConfirmedBlockNumber,
-					},
-				},
-				StateUpdate: &core.StateUpdate{},
-			}
-
-			t.Run(
-				"no storage update for the target key - returns latest block number",
-				func(t *testing.T) {
-					emptyStateDiff := core.EmptyStateDiff()
-					preConfirmed.StateUpdate.StateDiff = &emptyStateDiff
-
-					mockSyncReader.EXPECT().RequestPreConfirmedChain().Return(mustNewChain(t, &preConfirmed), nil)
-					mockReader.EXPECT().StateAtBlockNumber(preConfirmedBlockNumber-1).
-						Return(mockState, nopCloser, nil)
-					mockState.EXPECT().ContractStorage(&targetAddress, &targetSlot).
-						Return(expectedStorage, nil)
-					mockState.EXPECT().ContractStorageLastUpdatedBlock(&targetAddress, &targetSlot).
-						Return(lastUpdateBlockNum, nil)
-
-					preConfirmedID := rpc.BlockIDPreConfirmed()
-					result, rpcErr := handler.StorageAt(&targetAddress, &targetSlot, &preConfirmedID, flags)
-					require.Nil(t, rpcErr)
-					assert.Equal(t, expectedStorage, result.Value)
-					assert.Equal(t, lastUpdateBlockNum, result.LastUpdateBlock)
-					validateStorageAtJSON(t, result, flags.IncludeLastUpdateBlock)
-				},
-			)
-
-			t.Run(
-				"with storage update for the target key - returns pre_confirmed block number",
-				func(t *testing.T) {
-					stateDiff := core.EmptyStateDiff()
-					stateDiff.
-						StorageDiffs[targetAddress] = map[felt.Felt]*felt.Felt{targetSlot: &expectedStorage}
-					preConfirmed.StateUpdate.StateDiff = &stateDiff
-
-					mockSyncReader.EXPECT().RequestPreConfirmedChain().Return(mustNewChain(t, &preConfirmed), nil)
-					mockReader.EXPECT().StateAtBlockNumber(preConfirmedBlockNumber-1).
-						Return(mockState, nopCloser, nil)
-
-					preConfirmedID := rpc.BlockIDPreConfirmed()
-					result, rpcErr := handler.StorageAt(&targetAddress, &targetSlot, &preConfirmedID, flags)
-					require.Nil(t, rpcErr)
-					assert.Equal(t, expectedStorage, result.Value)
-					assert.Equal(t, preConfirmedBlockNumber, result.LastUpdateBlock)
-					validateStorageAtJSON(t, result, flags.IncludeLastUpdateBlock)
-				},
-			)
-
-			t.Run(
-				"new deployed contract with storage update - returns pre_confirmed block number",
-				func(t *testing.T) {
-					newDeployedContract := felt.NewRandom[felt.Address]()
-					stateDiff := core.EmptyStateDiff()
-					stateDiff.
-						StorageDiffs[*newDeployedContract] = map[felt.Felt]*felt.Felt{targetSlot: &expectedStorage}
-					stateDiff.
-						DeployedContracts[*newDeployedContract] = felt.NewFromUint64[felt.ClassHash](123456789)
-					preConfirmed.StateUpdate.StateDiff = &stateDiff
-
-					mockSyncReader.EXPECT().RequestPreConfirmedChain().Return(mustNewChain(t, &preConfirmed), nil)
-					mockReader.EXPECT().StateAtBlockNumber(preConfirmedBlockNumber-1).
-						Return(mockState, nopCloser, nil)
-
-					preConfirmedID := rpc.BlockIDPreConfirmed()
-					result, rpcErr := handler.StorageAt(
-						newDeployedContract,
-						&targetSlot,
-						&preConfirmedID,
-						flags,
-					)
-					require.Nil(t, rpcErr)
-					assert.Equal(t, expectedStorage, result.Value)
-					assert.Equal(t, preConfirmedBlockNumber, result.LastUpdateBlock)
-					validateStorageAtJSON(t, result, flags.IncludeLastUpdateBlock)
-				},
-			)
-
-			t.Run(
-				"new deployed contract with NO storage diffs - returns 0 block number",
-				func(t *testing.T) {
-					newDeployedContract := felt.NewRandom[felt.Address]()
-
-					stateDiff := core.EmptyStateDiff()
-					stateDiff.
-						DeployedContracts[*newDeployedContract] = felt.NewFromUint64[felt.ClassHash](123456789)
-					preConfirmed.StateUpdate.StateDiff = &stateDiff
-
-					mockSyncReader.EXPECT().RequestPreConfirmedChain().Return(mustNewChain(t, &preConfirmed), nil)
-					mockReader.EXPECT().StateAtBlockNumber(preConfirmedBlockNumber-1).
-						Return(mockState, nopCloser, nil)
-
-					preConfirmedID := rpc.BlockIDPreConfirmed()
-					result, rpcErr := handler.StorageAt(
-						newDeployedContract,
-						&targetSlot,
-						&preConfirmedID,
-						flags,
-					)
-					require.Nil(t, rpcErr)
-					assert.Equal(t, felt.Zero[felt.Felt](), result.Value)
-					assert.Equal(t, uint64(0), result.LastUpdateBlock)
-					validateStorageAtJSON(t, result, flags.IncludeLastUpdateBlock)
-				},
-			)
 		})
 
 		t.Run("no history entry (storage never updated)", func(t *testing.T) {
@@ -465,6 +292,51 @@ func validateStorageAtJSON(
 	err = json.Unmarshal(data, &newResult)
 	require.NoError(t, err)
 	assert.Exactly(t, *result, newResult)
+}
+
+func TestStorageAtPreConfirmed(t *testing.T) {
+	t.Parallel()
+	fixture := devnet.NewPreConfirmedReadFixture(t, rpcVersion)
+	read := func(key, want, stage string) {
+		t.Helper()
+		params := devnet.JSONParams(t, map[string]any{
+			"block_id": "pre_confirmed", "contract_address": fixture.Contract.String(), "key": key,
+		})
+		var value string
+		fixture.MustCall(t, "starknet_getStorageAt", params, &value)
+		assert.Equal(t, want, value, stage)
+	}
+	for _, update := range []struct{ name, value string }{
+		{"first block", "0x1"}, {"delta", "0x2"}, {"replacement", "0x3"}, {"new tip", "0x4"},
+	} {
+		fixture.Advance(t)
+		read("0x1", update.value, update.name)
+	}
+	read("0x2", "0x7", "earlier slot retained at tip")
+	t.Run("last update block", func(t *testing.T) {
+		t.Parallel()
+		readWithLastUpdate := func(contract, key string, wantValue string, wantBlock uint64) {
+			t.Helper()
+			params := devnet.JSONParams(t, map[string]any{
+				"block_id": "pre_confirmed", "contract_address": contract, "key": key,
+				"response_flags": []string{"INCLUDE_LAST_UPDATE_BLOCK"},
+			})
+			var result struct {
+				Value           string  `json:"value"`
+				LastUpdateBlock *uint64 `json:"last_update_block"`
+			}
+			fixture.MustCall(t, "starknet_getStorageAt", params, &result)
+			assert.Equal(t, wantValue, result.Value)
+			require.NotNil(t, result.LastUpdateBlock)
+			assert.Equal(t, wantBlock, *result.LastUpdateBlock)
+		}
+		const canonicalAddress = "0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7"
+		const canonicalKey = "0x5d2e9527cbeb1a51aa084b0de7501f343b7b1bf24a0c427d6204a7b7988970"
+		const canonicalValue = "0x23be95f90bf41685e18a4356e57b0cfdc1da22bf382ead8b64108353915c1e5"
+		readWithLastUpdate(canonicalAddress, canonicalKey, canonicalValue, 4)
+		readWithLastUpdate(fixture.Contract.String(), "0x1", "0x4", 6)
+		readWithLastUpdate(fixture.Contract.String(), "0x0", "0x0", 0)
+	})
 }
 
 func TestStorageProof(t *testing.T) {
