@@ -1,8 +1,11 @@
 package rpcsource_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -201,6 +204,56 @@ func classHashes(classes map[felt.ClassHash]core.ClassDefinition) []felt.ClassHa
 	return hashes
 }
 
+// withoutHeadField deletes field from every starknet_blockHashAndNumber result, as a
+// middleware or a non-conforming node might. beforeAnswer, if set, runs before each such
+// answer is sent.
+func withoutHeadField(
+	t *testing.T,
+	handler http.Handler,
+	field string,
+	beforeAnswer func(),
+) http.Handler {
+	t.Helper()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, err := io.ReadAll(r.Body)
+		if !assert.NoError(t, err) {
+			return
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
+		var request struct {
+			Method string `json:"method"`
+		}
+		if json.Unmarshal(body, &request) != nil || request.Method != "starknet_blockHashAndNumber" {
+			handler.ServeHTTP(w, r)
+			return
+		}
+
+		// An uncompressed answer can be edited.
+		r.Header.Del("Accept-Encoding")
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, r)
+		answer := recorder.Body.Bytes()
+		var response map[string]json.RawMessage
+		var result map[string]json.RawMessage
+		if assert.NoError(t, json.Unmarshal(answer, &response)) &&
+			assert.NoError(t, json.Unmarshal(response["result"], &result)) {
+			delete(result, field)
+			response["result"], err = json.Marshal(result)
+			assert.NoError(t, err)
+			answer, err = json.Marshal(response)
+			assert.NoError(t, err)
+		}
+
+		if beforeAnswer != nil {
+			beforeAnswer()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(recorder.Code)
+		_, err = w.Write(answer)
+		assert.NoError(t, err)
+	})
+}
+
 func TestCheckRemote(t *testing.T) {
 	remote := testutils.NewChain(t)
 	const prunedBelow = 1
@@ -289,6 +342,22 @@ func TestCheckRemote(t *testing.T) {
 			client: func(t *testing.T) *rpc.Client {
 				return newClient(t, testutils.Serve(t, newLocalChain(t, &networks.Sepolia)))
 			},
+		},
+		{
+			name:    "node whose head answer lacks block_hash",
+			network: &networks.Sepolia,
+			client: func(t *testing.T) *rpc.Client {
+				return newClient(t, withoutHeadField(t, testutils.Serve(t, remote), "block_hash", nil))
+			},
+			wantErr: "starknet_blockHashAndNumber answer is missing block_hash",
+		},
+		{
+			name:    "node whose head answer lacks block_number",
+			network: &networks.Sepolia,
+			client: func(t *testing.T) *rpc.Client {
+				return newClient(t, withoutHeadField(t, testutils.Serve(t, remote), "block_number", nil))
+			},
+			wantErr: "starknet_blockHashAndNumber answer is missing block_number",
 		},
 	}
 
@@ -783,4 +852,53 @@ func TestSyncFromRPCSource(t *testing.T) {
 			assert.NoError(t, err)
 		})
 	}
+}
+
+// The follower at the tip checks the remote head for a reorg each time the next block is
+// missing; a head without its hash must not stop it from fetching that block once it exists.
+func TestSyncFollowsRemoteWithoutHeadHash(t *testing.T) {
+	const remoteBlocks = 2
+	remote := newMainnetChain(t, remoteBlocks)
+	next := feederBlock(t, remote, newGateway(t, remote.Network()), remoteBlocks)
+	chain := newLocalChain(t, remote.Network())
+	var answersAtTip atomic.Int32
+	// The head poll answers once at start; a second answer at the tip went to the reorg check.
+	growRemote := func() {
+		if height, err := chain.Height(); err != nil || height != remoteBlocks-1 {
+			return
+		}
+		if answersAtTip.Add(1) == 2 {
+			assert.NoError(t, remote.Store(
+				next.Block,
+				&core.BlockCommitments{},
+				next.StateUpdate,
+				next.NewClasses,
+				core.EventsBloom(next.Block.Receipts),
+			))
+		}
+	}
+	client := newClient(t, withoutHeadField(t, testutils.Serve(t, remote), "block_hash", growRemote))
+	source := newSource(t, chain, client, rpcsource.Follow)
+	ctx, cancel := context.WithTimeout(t.Context(), syncTimeout)
+	t.Cleanup(cancel)
+	synchronizer := sync.New(
+		chain,
+		source,
+		newGateway(t, remote.Network()),
+		log.NewNopZapLogger(),
+		sync.WithPreConfirmed(preconfirmed.WithPollInterval(0)),
+	).WithListener(&sync.SelectiveListener{
+		OnSyncStepDoneCb: func(op string, blockNumber uint64, _ time.Duration) {
+			if op == sync.OpStore && blockNumber == remoteBlocks {
+				cancel()
+			}
+		},
+	})
+
+	require.NoError(t, synchronizer.Run(ctx))
+
+	require.ErrorIs(t, ctx.Err(), context.Canceled, "synchronizer never stored the new block")
+	stored, err := chain.BlockHeaderByNumber(remoteBlocks)
+	require.NoError(t, err)
+	assert.Equal(t, next.Block.Hash, stored.Hash)
 }

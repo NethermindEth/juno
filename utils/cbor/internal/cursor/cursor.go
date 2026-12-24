@@ -1,10 +1,11 @@
-// Package cursor reads CBOR from a byte slice in a single pass. A Cursor knows CBOR but no Go
-// types, so a decoder built on top decides what to read and the Cursor reads it.
+// Package cursor reads CBOR from a byte slice in a single pass. It is the lowest layer of the
+// fastcbor decoder. A Cursor knows CBOR but no Go types, so fastcbor decides what to read and the
+// Cursor reads it.
 //
 // A general-purpose CBOR decoder checks that the whole input is well-formed and then decodes it,
 // accepting every form the standard allows. A Cursor checks as it reads, and reads only the forms
-// Juno stores. These are integers, strings, felts as four limbs and struct fields by number, with
-// Skip for what is not wanted. Anything else, and anything malformed, is an error.
+// Juno stores. These are integers, strings, felts in the legacy or compact form and struct fields
+// by number, with Skip for what is not wanted. Anything else, and anything malformed, is an error.
 //
 // Its primitives are pinned to the examples of RFC 8949 Appendix A, and its felts to literal
 // bytes. The examples are at https://www.rfc-editor.org/rfc/rfc8949.html#appendix-A
@@ -17,8 +18,8 @@ import (
 )
 
 const (
-	// majorMask and infoMask split a head byte into major type and additional info.
-	majorMask = 0b1110_0000
+	// MajorMask and infoMask split a head byte into major type and additional info.
+	MajorMask = 0b1110_0000
 	infoMask  = 0b0001_1111
 )
 
@@ -101,7 +102,7 @@ func (c *Cursor) head() (major byte, argument uint64, err error) {
 	// The argument is small enough to live in the info bits.
 	if head := c.buf[c.pos]; head&infoMask < info1Byte {
 		c.pos++
-		return head & majorMask, uint64(head & infoMask), nil
+		return head & MajorMask, uint64(head & infoMask), nil
 	}
 	return c.headSlow()
 }
@@ -110,7 +111,7 @@ func (c *Cursor) head() (major byte, argument uint64, err error) {
 // input must hold the head byte, whose additional information must be 24 or more.
 func (c *Cursor) headSlow() (major byte, argument uint64, err error) {
 	head := c.buf[c.pos]
-	major = head & majorMask
+	major = head & MajorMask
 	info := head & infoMask
 
 	if info > info8Byte {
@@ -176,14 +177,14 @@ func (c *Cursor) expectSlow(want byte) (uint64, error) {
 
 // mismatch is the error for finding a tag or another type where want was expected.
 func (c *Cursor) mismatch(want string, head byte) error {
-	if head&majorMask == MajorTag {
+	if head&MajorMask == MajorTag {
 		return c.fail(ErrUnsupported, "tag where %s is expected", want)
 	}
 	return c.fail(ErrType, "expected %s, found %s", want, describe(head))
 }
 
 func describe(head byte) string {
-	switch head & majorMask {
+	switch head & MajorMask {
 	case MajorUint:
 		return "an unsigned integer"
 	case majorNegInt:

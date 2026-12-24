@@ -425,8 +425,8 @@ func adaptAccountSignature(s *transaction.AccountSignature) []felt.Felt {
 	return AdaptFeltSlice(s.Parts)
 }
 
-func txVersion(v uint64) *core.TransactionVersion {
-	return felt.NewFromUint64[core.TransactionVersion](v)
+func txVersion(v uint64) *felt.TransactionVersion {
+	return felt.NewFromUint64[felt.TransactionVersion](v)
 }
 
 func adaptVolitionDomain(v common.VolitionDomain) (core.DataAvailabilityMode, error) {

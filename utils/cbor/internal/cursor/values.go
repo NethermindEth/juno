@@ -10,7 +10,7 @@ import (
 // Tags for big numbers. https://www.rfc-editor.org/rfc/rfc8949.html#section-3.4.3
 const (
 	tagPositiveBignum = 2
-	tagNegativeBignum = 3
+	TagNegativeBignum = 3
 )
 
 // Uint64 reads an unsigned integer. A negative one is a type error.
@@ -134,7 +134,7 @@ func (c *Cursor) BigInt() (*big.Int, error) {
 	case majorNegInt:
 		return new(big.Int).Not(new(big.Int).SetUint64(argument)), nil
 	case MajorTag:
-		if argument != tagPositiveBignum && argument != tagNegativeBignum {
+		if argument != tagPositiveBignum && argument != TagNegativeBignum {
 			c.pos = start
 			return nil, c.fail(ErrUnsupported, "tag %d where an integer is expected", argument)
 		}
@@ -147,7 +147,7 @@ func (c *Cursor) BigInt() (*big.Int, error) {
 			return nil, err
 		}
 		out := new(big.Int).SetBytes(magnitude)
-		if argument == tagNegativeBignum {
+		if argument == TagNegativeBignum {
 			out.Not(out)
 		}
 		return out, nil

@@ -45,14 +45,21 @@ type ClassHashParams struct {
 
 func (p ClassHashParams) args() []any { return []any{p.ClassHash} }
 
+// BlockHashAndNumber is the answer to starknet_blockHashAndNumber, with both fields
+// as optional in ordre to difference non-existent (nil) from zero.
+type BlockHashAndNumber struct {
+	Hash   *felt.BlockHash `json:"block_hash"`
+	Number *uint64         `json:"block_number"`
+}
+
 type method[P params, R any] struct {
 	name string
 }
 
 var (
-	ChainID            = method[NoParams, felt.Felt]{name: "starknet_chainId"}
-	SpecVersion        = method[NoParams, string]{name: "starknet_specVersion"}
-	BlockHashAndNumber = method[NoParams, rpcv10.BlockHashAndNumber]{
+	ChainID                  = method[NoParams, felt.Felt]{name: "starknet_chainId"}
+	SpecVersion              = method[NoParams, string]{name: "starknet_specVersion"}
+	LatestBlockHashAndNumber = method[NoParams, BlockHashAndNumber]{
 		name: "starknet_blockHashAndNumber",
 	}
 	BlockWithReceipts = method[BlockWithReceiptsParams, rpcv10.BlockWithReceipts]{

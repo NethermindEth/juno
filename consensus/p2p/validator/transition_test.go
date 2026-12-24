@@ -7,6 +7,7 @@ import (
 
 	"github.com/NethermindEth/juno/blockchain"
 	"github.com/NethermindEth/juno/blockchain/networks"
+	broadcastertestutils "github.com/NethermindEth/juno/broadcaster/testutils"
 	"github.com/NethermindEth/juno/builder"
 	"github.com/NethermindEth/juno/consensus/types"
 	"github.com/NethermindEth/juno/core"
@@ -71,7 +72,9 @@ func getBuilder(t *testing.T, seqAddr *felt.Address) (*builder.Builder, *core.He
 	executor := builder.NewExecutor(bc, vm.New(&chainInfo, false, logger), logger, false, true)
 	testBuilder := builder.New(bc, executor)
 	// We use the sequencer to build a non-empty blockchain
-	seq := sequencer.New(&testBuilder, p, seqAddr, privKey, blockTime, logger)
+	seq := sequencer.New(
+		&testBuilder, p, seqAddr, privKey, blockTime, logger, broadcastertestutils.Kind(),
+	)
 	head, err := seq.RunOnce()
 	require.NoError(t, err)
 	return &testBuilder, head
@@ -172,7 +175,7 @@ func TestProposal(t *testing.T) {
 			"0x631a5ed85f6758233b9286092f5eacbad90bdfb94a8fdfaab8c31e631232992",
 		),
 		SenderAddress: felt.NewUnsafeFromString[felt.Address]("0x101"),
-		Version:       felt.NewFromUint64[core.TransactionVersion](3),
+		Version:       felt.NewFromUint64[felt.TransactionVersion](3),
 		Nonce:         felt.NewFromUint64[felt.Felt](0),
 		TransactionSignature: []felt.Felt{
 			felt.UnsafeFromString[felt.Felt](

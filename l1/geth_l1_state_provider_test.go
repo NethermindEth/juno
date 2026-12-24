@@ -263,7 +263,7 @@ func TestGethL1StateProvider_TransactionReceipt(t *testing.T) {
 			"contractAddress":   nil,
 			"logs": []any{
 				map[string]any{
-					"address":          "0x0000000000000000000000000000000000000000",
+					"address":          "0x00000000000000000000000000000000deadbeef",
 					"topics":           []string{logStateUpdateTopicHex},
 					"data":             "0x",
 					"blockNumber":      "0x10",
@@ -284,6 +284,11 @@ func TestGethL1StateProvider_TransactionReceipt(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, r.Logs, 1)
 	assert.Equal(t, logStateUpdateTopicHex, r.Logs[0].Topics[0].Hex())
+	assert.Equal(
+		t,
+		eth.AddressFromString("0x00000000000000000000000000000000deadbeef"),
+		r.Logs[0].Address,
+	)
 }
 
 func TestGethL1StateProvider_TransactionReceipt_NotFound(t *testing.T) {

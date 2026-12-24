@@ -469,7 +469,7 @@ func sampleTransactions() []Transaction {
 		ContractAddress:     felt.NewFromUint64[felt.Address](3),
 		ClassHash:           felt.NewFromUint64[felt.ClassHash](4),
 		ConstructorCallData: felts,
-		Version:             felt.NewFromUint64[TransactionVersion](3),
+		Version:             felt.NewFromUint64[felt.TransactionVersion](3),
 	}
 	resourceBounds := map[Resource]ResourceBounds{
 		ResourceL1Gas: {MaxAmount: 1, MaxPricePerUnit: felt.NewFromUint64[felt.Felt](2)},
@@ -493,7 +493,7 @@ func sampleTransactions() []Transaction {
 			TransactionSignature:  felts,
 			MaxFee:                felt.NewFromUint64[felt.Felt](2),
 			ContractAddress:       felt.NewFromUint64[felt.Address](3),
-			Version:               felt.NewFromUint64[TransactionVersion](3),
+			Version:               felt.NewFromUint64[felt.TransactionVersion](3),
 			EntryPointSelector:    felt.NewFromUint64[felt.Felt](4),
 			Nonce:                 felt.NewFromUint64[felt.Felt](5),
 			SenderAddress:         felt.NewFromUint64[felt.Address](6),
@@ -512,7 +512,7 @@ func sampleTransactions() []Transaction {
 			MaxFee:                felt.NewFromUint64[felt.Felt](4),
 			TransactionSignature:  felts,
 			Nonce:                 felt.NewFromUint64[felt.Felt](5),
-			Version:               felt.NewFromUint64[TransactionVersion](3),
+			Version:               felt.NewFromUint64[felt.TransactionVersion](3),
 			CompiledClassHash:     felt.NewFromUint64[felt.CasmClassHash](6),
 			ResourceBounds:        resourceBounds,
 			Tip:                   7,
@@ -527,7 +527,7 @@ func sampleTransactions() []Transaction {
 			EntryPointSelector: felt.NewFromUint64[felt.Felt](3),
 			Nonce:              felt.NewFromUint64[felt.Felt](4),
 			CallData:           felts,
-			Version:            felt.NewFromUint64[TransactionVersion](3),
+			Version:            felt.NewFromUint64[felt.TransactionVersion](3),
 		},
 	}
 }

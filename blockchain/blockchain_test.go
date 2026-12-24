@@ -9,10 +9,13 @@ import (
 	"github.com/NethermindEth/juno/adapters/adaptfeeder/adaptfeedertest"
 	"github.com/NethermindEth/juno/blockchain"
 	"github.com/NethermindEth/juno/blockchain/networks"
+	"github.com/NethermindEth/juno/broadcaster"
+	broadcastertestutils "github.com/NethermindEth/juno/broadcaster/testutils"
 	"github.com/NethermindEth/juno/clients/feeder"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/deprecatedstate"
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/indexed"
 	"github.com/NethermindEth/juno/core/pending"
 	"github.com/NethermindEth/juno/core/state"
 	statetestutils "github.com/NethermindEth/juno/core/state/testutils"
@@ -400,7 +403,7 @@ func TestTransactionAndReceipt(t *testing.T) {
 
 	t.Run("TransactionAndReceipt returns error for unknown index", func(t *testing.T) {
 		_, _, _, err := chain.TransactionAndReceiptByBlockNumberAndIndex(0, 20)
-		require.ErrorIs(t, err, db.ErrKeyNotFound)
+		require.ErrorIs(t, err, indexed.ErrIndexOutOfBounds)
 	})
 
 	t.Run("GetTransactionByHash and GetGetTransactionByBlockNumberAndIndex return same transaction", func(t *testing.T) {
@@ -1661,8 +1664,11 @@ func TestSubscribeL1Head(t *testing.T) {
 		memory.New(),
 		&networks.Mainnet,
 		blockchain.WithNewState(statetestutils.UseNewState()),
+		blockchain.WithBroadcasterKind(broadcastertestutils.Kind()),
 	)
-	sub := chain.SubscribeL1Head()
+	src := chain.L1HeadsSource()
+	subbl := src.NewSubscribable(broadcaster.LagPolicyDrop[*core.L1Head])
+	sub := subbl.Subscribe()
 	t.Cleanup(sub.Unsubscribe)
 
 	require.NoError(t, chain.SetL1Head(l1Head))

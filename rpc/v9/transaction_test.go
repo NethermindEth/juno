@@ -14,13 +14,15 @@ import (
 	"github.com/NethermindEth/juno/adapters/adaptfeeder/adaptfeedertest"
 	"github.com/NethermindEth/juno/adapters/sn2core"
 	"github.com/NethermindEth/juno/blockchain/networks"
+	"github.com/NethermindEth/juno/broadcaster"
+	broadcastertestutils "github.com/NethermindEth/juno/broadcaster/testutils"
 	"github.com/NethermindEth/juno/clients/feeder"
 	"github.com/NethermindEth/juno/clients/gateway"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/indexed"
 	"github.com/NethermindEth/juno/core/pending"
 	"github.com/NethermindEth/juno/db"
-	"github.com/NethermindEth/juno/feed"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mocks"
 	"github.com/NethermindEth/juno/rpc/rpccore"
@@ -89,7 +91,7 @@ func TestTransactionByHashNotFoundInPreConfirmedBlock(t *testing.T) {
 	otherTxHash := felt.NewFromUint64[felt.TransactionHash](0x789abc)
 	preConfirmedTx := &core.InvokeTransaction{
 		TransactionHash: otherTxHash,
-		Version:         felt.NewFromUint64[core.TransactionVersion](1),
+		Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 	}
 
 	preConfirmed := pending.PreConfirmed{
@@ -573,7 +575,7 @@ func TestTransactionByHash_MultiplePreConfirmed(t *testing.T) {
 			Transactions: []starknet.Transaction{{
 				Hash:      hash,
 				Type:      starknet.TxnInvoke,
-				Version:   new(felt.One[felt.Felt]()),
+				Version:   new(felt.One[felt.TransactionVersion]()),
 				CallData:  &emptySlice,
 				Signature: &emptySlice,
 			}},
@@ -682,12 +684,10 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 		blockID := blockIDNumber(t, rand.Uint64())
 		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, rand.Int())
 		assert.Empty(t, txn)
-		assert.Equal(t, rpccore.ErrInvalidTxIndex, rpcErr)
+		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
 	})
 
 	t.Run("negative index", func(t *testing.T) {
-		mockReader.EXPECT().Height().Return(uint64(0), errors.New("negative index"))
-
 		blockID := blockIDLatest(t)
 		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, -1)
 		assert.Empty(t, txn)
@@ -696,16 +696,20 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 
 	t.Run("invalid index", func(t *testing.T) {
 		mockReader.EXPECT().Height().Return(latestBlockNumber, nil)
+		mockReader.EXPECT().TransactionByBlockNumberAndIndex(
+			latestBlockNumber, uint64(len(latestBlock.Transactions)),
+		).Return(nil, indexed.ErrIndexOutOfBounds)
 
 		blockID := blockIDLatest(t)
 		txn, rpcErr := handler.TransactionByBlockIDAndIndex(&blockID, len(latestBlock.Transactions))
 		assert.Empty(t, txn)
-		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
+		assert.Equal(t, rpccore.ErrInvalidTxIndex, rpcErr)
 	})
 
 	t.Run("blockID - latest", func(t *testing.T) {
 		index := rand.Intn(int(latestBlock.TransactionCount))
 
+		mockReader.EXPECT().Height().Return(latestBlockNumber, nil)
 		mockReader.EXPECT().TransactionByBlockNumberAndIndex(latestBlockNumber,
 			uint64(index)).DoAndReturn(func(number, index uint64) (core.Transaction, error) {
 			return latestBlock.Transactions[index], nil
@@ -832,7 +836,7 @@ func TestTransactionByBlockIdAndIndex(t *testing.T) {
 func TestAdaptReceiptNilEventsMarshalsAsEmptyArray(t *testing.T) {
 	txn := &core.InvokeTransaction{
 		TransactionHash: new(felt.Zero[felt.TransactionHash]()),
-		Version:         felt.NewFromUint64[core.TransactionVersion](1),
+		Version:         felt.NewFromUint64[felt.TransactionVersion](1),
 	}
 	receipt := &core.TransactionReceipt{
 		Fee:             new(felt.Zero[felt.Felt]()),
@@ -1642,8 +1646,11 @@ func TestAddTransaction(t *testing.T) {
 		n := &networks.Sepolia
 		mockReader.EXPECT().Network().Return(n).AnyTimes()
 
-		receivedTxFeed := feed.New[core.Transaction]()
-		sub := receivedTxFeed.SubscribeKeepLast()
+		receivedTxHub := broadcaster.New[core.Transaction](
+			broadcaster.WithKind(broadcastertestutils.Kind()),
+		)
+		subscribable := receivedTxHub.NewSubscribable(broadcaster.LagPolicyDrop[core.Transaction])
+		sub := subscribable.Subscribe()
 		defer sub.Unsubscribe()
 
 		client := feeder.NewTestClient(t, n)
@@ -1665,7 +1672,7 @@ func TestAddTransaction(t *testing.T) {
 
 		handler := rpc.New(mockReader, nil, nil, log.NewNopZapLogger()).
 			WithGateway(mockGateway).
-			WithReceivedTransactionFeed(receivedTxFeed)
+			WithReceivedTransactionHub(receivedTxHub)
 
 		_, rpcErr := handler.AddTransaction(t.Context(), &broadcastedTxn)
 		require.Nil(t, rpcErr)
@@ -2251,7 +2258,7 @@ func TestAdaptBroadcastedTransaction(t *testing.T) {
 				),
 				felt.UnsafeFromString[felt.Felt]("0x0"),
 			},
-			Version: felt.NewFromUint64[core.TransactionVersion](3),
+			Version: felt.NewFromUint64[felt.TransactionVersion](3),
 		},
 		TransactionSignature: []felt.Felt{
 			felt.UnsafeFromString[felt.Felt](
@@ -2392,7 +2399,7 @@ func TestSubmittedTransactionsCache(t *testing.T) {
 
 	txnToAdd := &core.InvokeTransaction{
 		TransactionHash: felt.NewFromUint64[felt.TransactionHash](12345),
-		Version:         felt.NewFromUint64[core.TransactionVersion](3),
+		Version:         felt.NewFromUint64[felt.TransactionVersion](3),
 		TransactionSignature: []felt.Felt{
 			felt.FromUint64[felt.Felt](0x1),
 			felt.FromUint64[felt.Felt](0x1),

@@ -1,6 +1,7 @@
 package blocktransactions_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"iter"
@@ -15,7 +16,6 @@ import (
 	"github.com/NethermindEth/juno/db/pebblev2"
 	"github.com/NethermindEth/juno/db/typed/prefix"
 	"github.com/NethermindEth/juno/migration/blocktransactions"
-	"github.com/NethermindEth/juno/migration/blocktransactions/txlayout"
 	"github.com/NethermindEth/juno/utils/log"
 	conciter "github.com/sourcegraph/conc/iter"
 	"github.com/stretchr/testify/require"
@@ -23,13 +23,38 @@ import (
 )
 
 const (
-	delay           = 200 * time.Millisecond
-	chainHeight     = uint64(5000)
-	minTransactions = 0
-	maxTransactions = 50
+	delay            = 200 * time.Millisecond
+	fullChainHeight  = uint64(5000)
+	shortChainHeight = uint64(500)
+	minTransactions  = 0
+	maxTransactions  = 50
 )
 
+// testing.Short is not valid before flag parsing, so this cannot be a package-level constant.
+func testChainHeight() uint64 {
+	if testing.Short() {
+		return shortChainHeight
+	}
+	return fullChainHeight
+}
+
+// cancelOnLog cancels at a log line instead of a timer, so short mode does not depend on speed.
+// It holds no mutable state because several goroutines log at the same time.
+type cancelOnLog struct {
+	cancel  context.CancelFunc
+	trigger string
+}
+
+func (c *cancelOnLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte(c.trigger)) {
+		c.cancel()
+	}
+	return len(p), nil
+}
+
 func TestBlockTransactionsMigration(t *testing.T) {
+	chainHeight := testChainHeight()
+
 	t.Run("Empty database", func(t *testing.T) {
 		database := openDatabase(t, t.TempDir())
 
@@ -44,11 +69,12 @@ func TestBlockTransactionsMigration(t *testing.T) {
 	})
 
 	t.Run("Existing database", func(t *testing.T) {
-		counts, allTransactions, allReceipts := generateFixtures(t)
+		counts, allTransactions, allReceipts := generateFixtures(t, chainHeight)
 
 		t.Run("No cancellation", func(t *testing.T) {
 			runTestBlockTransactionsMigration(
 				t,
+				chainHeight,
 				counts,
 				allTransactions,
 				allReceipts,
@@ -59,6 +85,7 @@ func TestBlockTransactionsMigration(t *testing.T) {
 		t.Run("With cancellation", func(t *testing.T) {
 			runTestBlockTransactionsMigration(
 				t,
+				chainHeight,
 				counts,
 				allTransactions,
 				allReceipts,
@@ -68,7 +95,10 @@ func TestBlockTransactionsMigration(t *testing.T) {
 	})
 }
 
-func generateFixtures(t *testing.T) ([]int, [][]core.Transaction, [][]*core.TransactionReceipt) {
+func generateFixtures(
+	t *testing.T,
+	chainHeight uint64,
+) ([]int, [][]core.Transaction, [][]*core.TransactionReceipt) {
 	t.Helper()
 	counts := make([]int, chainHeight+1)
 	allTransactions := make([][]core.Transaction, chainHeight+1)
@@ -85,6 +115,7 @@ func generateFixtures(t *testing.T) ([]int, [][]core.Transaction, [][]*core.Tran
 
 func runTestBlockTransactionsMigration(
 	t *testing.T,
+	chainHeight uint64,
 	counts []int,
 	allTransactions [][]core.Transaction,
 	allReceipts [][]*core.TransactionReceipt,
@@ -116,7 +147,7 @@ func runTestBlockTransactionsMigration(
 			)
 			require.NoError(
 				t,
-				txlayout.TransactionLayoutPerTx.WriteTransactionsAndReceipts(
+				writePerTxTransactionsAndReceipts(
 					batch,
 					uint64(blockNumber),
 					allTransactions[blockNumber],
@@ -135,7 +166,10 @@ func runTestBlockTransactionsMigration(
 				snapshot,
 				allTransactions,
 				allReceipts,
-				txlayout.TransactionLayoutPerTx,
+				perTxTransactionsByBlockNumber,
+				perTxTransactionByBlockAndIndex,
+				perTxReceiptsByBlockNumber,
+				perTxReceiptByBlockAndIndex,
 			)
 		})
 
@@ -154,20 +188,27 @@ func runTestBlockTransactionsMigration(
 			t.Run(name, func(t *testing.T) {
 				database := openDatabase(t, dir)
 
-				logger, err := log.NewZapLogger(log.NewLevel(zapcore.InfoLevel), log.WithColour(true))
-				require.NoError(t, err)
-
 				ctx := t.Context()
+				logOptions := []log.LoggerOption{log.WithColour(true)}
 
 				if shouldCancel {
 					var cancel context.CancelFunc
 					ctx, cancel = context.WithCancel(ctx)
 
-					go func() {
-						time.Sleep(delay)
-						cancel()
-					}()
+					if testing.Short() {
+						logOptions = append(logOptions, log.WithWriter(
+							&cancelOnLog{cancel: cancel, trigger: "Migrating block"},
+						))
+					} else {
+						go func() {
+							time.Sleep(delay)
+							cancel()
+						}()
+					}
 				}
+
+				logger, err := log.NewZapLogger(log.NewLevel(zapcore.InfoLevel), logOptions...)
+				require.NoError(t, err)
 
 				state, err := blocktransactions.Migrator{}.Migrate(
 					ctx,
@@ -195,19 +236,20 @@ func runTestBlockTransactionsMigration(
 							snapshot,
 							allTransactions,
 							allReceipts,
-							txlayout.TransactionLayoutCombined,
+							combinedTransactionsByBlockNumber,
+							combinedTransactionByBlockAndIndex,
+							combinedReceiptsByBlockNumber,
+							combinedReceiptByBlockAndIndex,
 						)
 					})
 
 					t.Run("PerTx layout should be empty", func(t *testing.T) {
 						assertEmptyBucket(
 							t,
-							//nolint:staticcheck,nolintlint // old transaction layout
 							core.DeprecatedTransactionsByBlockNumberAndIndexBucket.Prefix().Scan(snapshot),
 						)
 						assertEmptyBucket(
 							t,
-							//nolint:staticcheck,nolintlint // old transaction layout
 							core.DeprecatedReceiptsByBlockNumberAndIndexBucket.Prefix().Scan(snapshot),
 						)
 					})
@@ -217,12 +259,151 @@ func runTestBlockTransactionsMigration(
 	})
 }
 
+func writePerTxTransactionsAndReceipts(
+	w db.KeyValueWriter,
+	blockNumber uint64,
+	transactions []core.Transaction,
+	receipts []*core.TransactionReceipt,
+) error {
+	for index, tx := range transactions {
+		key := db.BlockNumIndexKey{
+			Number: blockNumber,
+			Index:  uint64(index),
+		}
+
+		if err := core.TransactionBlockNumbersAndIndicesByHashBucket.Put(
+			w,
+			tx.Hash(),
+			&key,
+		); err != nil {
+			return err
+		}
+
+		//nolint:staticcheck // Intentionally writing to deprecated per-tx bucket.
+		if err := core.DeprecatedTransactionsByBlockNumberAndIndexBucket.Put(
+			w,
+			key,
+			&tx,
+		); err != nil {
+			return err
+		}
+
+		//nolint:staticcheck // Intentionally writing to deprecated per-tx bucket.
+		if err := core.DeprecatedReceiptsByBlockNumberAndIndexBucket.Put(
+			w,
+			key,
+			receipts[index],
+		); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func perTxTransactionsByBlockNumber(
+	r db.KeyValueReader,
+	blockNum uint64,
+) ([]core.Transaction, error) {
+	var transactions []core.Transaction
+	//nolint:staticcheck // Intentionally reading from deprecated per-tx bucket.
+	iterator := core.DeprecatedTransactionsByBlockNumberAndIndexBucket.
+		Prefix().
+		Add(blockNum).
+		Scan(r)
+	for entry, err := range iterator {
+		if err != nil {
+			return nil, err
+		}
+		transactions = append(transactions, entry.Value)
+	}
+	return transactions, nil
+}
+
+func perTxTransactionByBlockAndIndex(
+	r db.KeyValueReader,
+	blockNumber, index uint64,
+) (core.Transaction, error) {
+	key := db.BlockNumIndexKey{
+		Number: blockNumber,
+		Index:  index,
+	}
+
+	//nolint:staticcheck // Intentionally reading from deprecated per-tx bucket.
+	return core.DeprecatedTransactionsByBlockNumberAndIndexBucket.Get(r, key)
+}
+
+func perTxReceiptsByBlockNumber(
+	r db.KeyValueReader,
+	blockNum uint64,
+) ([]*core.TransactionReceipt, error) {
+	var receipts []*core.TransactionReceipt
+	//nolint:staticcheck // Intentionally reading from deprecated per-tx bucket.
+	iterator := core.DeprecatedReceiptsByBlockNumberAndIndexBucket.
+		Prefix().
+		Add(blockNum).
+		Scan(r)
+	for entry, err := range iterator {
+		if err != nil {
+			return nil, err
+		}
+		receipts = append(receipts, &entry.Value)
+	}
+	return receipts, nil
+}
+
+func perTxReceiptByBlockAndIndex(
+	r db.KeyValueReader,
+	blockNumber, index uint64,
+) (*core.TransactionReceipt, error) {
+	key := db.BlockNumIndexKey{
+		Number: blockNumber,
+		Index:  index,
+	}
+	//nolint:staticcheck // Intentionally reading from deprecated per-tx bucket.
+	receipt, err := core.DeprecatedReceiptsByBlockNumberAndIndexBucket.Get(r, key)
+	if err != nil {
+		return nil, err
+	}
+	return &receipt, nil
+}
+
+func combinedTransactionsByBlockNumber(
+	r db.KeyValueReader,
+	blockNum uint64,
+) ([]core.Transaction, error) {
+	return core.BlockTransactionsAllTransactionsPartialBucket.Get(r, blockNum, struct{}{})
+}
+
+func combinedTransactionByBlockAndIndex(
+	r db.KeyValueReader,
+	blockNumber, index uint64,
+) (core.Transaction, error) {
+	return core.BlockTransactionsTransactionPartialBucket.Get(r, blockNumber, int(index))
+}
+
+func combinedReceiptsByBlockNumber(
+	r db.KeyValueReader,
+	blockNum uint64,
+) ([]*core.TransactionReceipt, error) {
+	return core.BlockTransactionsAllReceiptsPartialBucket.Get(r, blockNum, struct{}{})
+}
+
+func combinedReceiptByBlockAndIndex(
+	r db.KeyValueReader,
+	blockNumber, index uint64,
+) (*core.TransactionReceipt, error) {
+	return core.BlockTransactionsReceiptPartialBucket.Get(r, blockNumber, int(index))
+}
+
 func assertData(
 	t *testing.T,
 	snapshot db.KeyValueReader,
 	allTransactions [][]core.Transaction,
 	allReceipts [][]*core.TransactionReceipt,
-	layout txlayout.TransactionLayout,
+	txsByBlock func(db.KeyValueReader, uint64) ([]core.Transaction, error),
+	txByBlockAndIndex func(db.KeyValueReader, uint64, uint64) (core.Transaction, error),
+	receiptsByBlock func(db.KeyValueReader, uint64) ([]*core.TransactionReceipt, error),
+	receiptByBlockAndIndex func(db.KeyValueReader, uint64, uint64) (*core.TransactionReceipt, error),
 ) {
 	t.Helper()
 
@@ -231,8 +412,8 @@ func assertData(
 			t,
 			snapshot,
 			allTransactions,
-			layout.TransactionsByBlockNumber,
-			layout.TransactionByBlockAndIndex,
+			txsByBlock,
+			txByBlockAndIndex,
 		)
 	})
 
@@ -241,8 +422,8 @@ func assertData(
 			t,
 			snapshot,
 			allReceipts,
-			layout.ReceiptsByBlockNumber,
-			layout.ReceiptByBlockAndIndex,
+			receiptsByBlock,
+			receiptByBlockAndIndex,
 		)
 	})
 }

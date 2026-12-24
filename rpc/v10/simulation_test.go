@@ -235,7 +235,7 @@ func TestSimulateTransactionsShouldErrorWithoutSenderAddressOrResourceBounds(t *
 	t.Parallel()
 	n := &networks.Mainnet
 
-	version3 := felt.FromUint64[felt.Felt](3)
+	version3 := felt.FromUint64[felt.TransactionVersion](3)
 
 	tests := []struct {
 		name         string
@@ -464,7 +464,7 @@ func TestSimulateTransactionsWithReturnInitialReads(t *testing.T) {
 
 			returnInitialReads := slices.Contains(test.traceFlags, rpcv10.TraceReturnInitialReadsFlag)
 
-			version3 := felt.FromUint64[felt.Felt](3)
+			version3 := felt.FromUint64[felt.TransactionVersion](3)
 			senderAddr := felt.FromUint64[felt.Address](1)
 			nonce := felt.FromUint64[felt.Felt](1)
 			daMode := rpcv10.DAModeL1

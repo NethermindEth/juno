@@ -2,6 +2,7 @@ package blockchain_test
 
 import (
 	"encoding/binary"
+	"errors"
 	"math/rand"
 	"testing"
 
@@ -324,7 +325,110 @@ func TestMatchedBlockIterator_BasicCases(t *testing.T) {
 	})
 
 	t.Run("range with cache misses", func(t *testing.T) {
-		// TODO(Ege)
+		views := filtersToViews(t, filters)
+
+		t.Run("fallback fetch", func(t *testing.T) {
+			// Cache capacity of 2 forces evictions and fallback calls across 16 filters.
+			smallCache := blockchain.NewAggregatedBloomCache(2)
+			fallbackCalls := 0
+			smallCache.WithFallback(
+				func(key blockchain.EventFiltersCacheKey) (core.AggregatedBloomFilterView, error) {
+					view := views[fallbackCalls%len(views)]
+					fallbackCalls++
+					return *view, nil
+				},
+			)
+			iterator, err := smallCache.NewMatchedBlockIterator(
+				0,
+				chainHeight,
+				0,
+				&eventMatcher,
+				runningFilter,
+			)
+			require.NoError(t, err)
+
+			for expected := uint64(0); expected <= chainHeight; expected += uint64(emmitedEvery) {
+				blockNumber, ok, err := iterator.Next()
+				require.NoError(t, err)
+				require.True(t, ok, "iterator exhausted earlier than expected")
+				require.Equal(t, expected, blockNumber)
+			}
+
+			blockNumber, ok, err := iterator.Next()
+			require.NoError(t, err)
+			require.False(t, ok)
+			require.Equal(t, uint64(0), blockNumber)
+			require.Equal(t, int(numAggregatedBloomFilters), fallbackCalls)
+
+			// Re-Scanning the last window must hit the cache .
+			lastView := views[len(views)-1]
+			lastIter, err := smallCache.NewMatchedBlockIterator(
+				lastView.FromBlock(),
+				lastView.ToBlock(),
+				0,
+				&eventMatcher,
+				runningFilter,
+			)
+			require.NoError(t, err)
+			_, _, err = lastIter.Next()
+			require.NoError(t, err)
+			require.Equal(t, int(numAggregatedBloomFilters), fallbackCalls)
+
+			// Re-scanning the first window must miss (evicted) and call the fallback again
+			firstView := views[0]
+			firstIter, err := smallCache.NewMatchedBlockIterator(
+				firstView.FromBlock(),
+				firstView.ToBlock(),
+				0,
+				&eventMatcher,
+				runningFilter,
+			)
+			require.NoError(t, err)
+			_, _, err = firstIter.Next()
+			require.NoError(t, err)
+			require.Equal(t, int(numAggregatedBloomFilters)+1, fallbackCalls)
+		})
+
+		t.Run("fallback error", func(t *testing.T) {
+			expectedErr := errors.New("db read failed")
+			errCache := blockchain.NewAggregatedBloomCache(2)
+			errCache.WithFallback(
+				func(key blockchain.EventFiltersCacheKey) (core.AggregatedBloomFilterView, error) {
+					return core.AggregatedBloomFilterView{}, expectedErr
+				},
+			)
+			iterErr, err := errCache.NewMatchedBlockIterator(
+				0,
+				chainHeight,
+				0,
+				&eventMatcher,
+				runningFilter,
+			)
+			require.NoError(t, err)
+			_, ok, err := iterErr.Next()
+			require.False(t, ok)
+			require.ErrorIs(t, err, expectedErr)
+		})
+
+		t.Run("bounds mismatch", func(t *testing.T) {
+			mismatchCache := blockchain.NewAggregatedBloomCache(2)
+			mismatchCache.WithFallback(
+				func(key blockchain.EventFiltersCacheKey) (core.AggregatedBloomFilterView, error) {
+					return *views[0], nil
+				},
+			)
+			iterMismatch, err := mismatchCache.NewMatchedBlockIterator(
+				core.NumBlocksPerFilter,
+				chainHeight,
+				0,
+				&eventMatcher,
+				runningFilter,
+			)
+			require.NoError(t, err)
+			_, ok, err := iterMismatch.Next()
+			require.False(t, ok)
+			require.ErrorIs(t, err, blockchain.ErrFetchedFilterBoundsMismatch)
+		})
 	})
 }
 

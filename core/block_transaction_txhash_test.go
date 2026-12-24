@@ -19,7 +19,7 @@ func allTypeTransactions() []core.Transaction {
 			ContractAddress:     felt.NewFromUint64[felt.Address](11),
 			ClassHash:           felt.NewFromUint64[felt.ClassHash](12),
 			ConstructorCallData: []felt.Felt{felt.FromUint64[felt.Felt](13), felt.FromUint64[felt.Felt](14)},
-			Version:             felt.NewFromUint64[core.TransactionVersion](0),
+			Version:             felt.NewFromUint64[felt.TransactionVersion](0),
 		},
 		&core.DeployAccountTransaction{
 			DeployTransaction: core.DeployTransaction{
@@ -27,7 +27,7 @@ func allTypeTransactions() []core.Transaction {
 				ContractAddressSalt: felt.NewFromUint64[felt.Felt](20),
 				ClassHash:           felt.NewFromUint64[felt.ClassHash](21),
 				ConstructorCallData: []felt.Felt{felt.FromUint64[felt.Felt](22)},
-				Version:             felt.NewFromUint64[core.TransactionVersion](3),
+				Version:             felt.NewFromUint64[felt.TransactionVersion](3),
 			},
 			MaxFee: felt.NewFromUint64[felt.Felt](23),
 			TransactionSignature: []felt.Felt{
@@ -44,7 +44,7 @@ func allTypeTransactions() []core.Transaction {
 			},
 			TransactionSignature: []felt.Felt{felt.FromUint64[felt.Felt](32)},
 			ContractAddress:      felt.NewFromUint64[felt.Address](33),
-			Version:              felt.NewFromUint64[core.TransactionVersion](3),
+			Version:              felt.NewFromUint64[felt.TransactionVersion](3),
 			Nonce:                felt.NewFromUint64[felt.Felt](34),
 			SenderAddress:        felt.NewFromUint64[felt.Address](35),
 			Tip:                  9,
@@ -57,7 +57,7 @@ func allTypeTransactions() []core.Transaction {
 			MaxFee:               felt.NewFromUint64[felt.Felt](42),
 			TransactionSignature: []felt.Felt{felt.FromUint64[felt.Felt](43)},
 			Nonce:                felt.NewFromUint64[felt.Felt](44),
-			Version:              felt.NewFromUint64[core.TransactionVersion](3),
+			Version:              felt.NewFromUint64[felt.TransactionVersion](3),
 			CompiledClassHash:    felt.NewFromUint64[felt.CasmClassHash](45),
 		},
 		&core.L1HandlerTransaction{
@@ -66,7 +66,7 @@ func allTypeTransactions() []core.Transaction {
 			EntryPointSelector: felt.NewFromUint64[felt.Felt](51),
 			Nonce:              felt.NewFromUint64[felt.Felt](52),
 			CallData:           []felt.Felt{felt.FromUint64[felt.Felt](53), felt.FromUint64[felt.Felt](54)},
-			Version:            felt.NewFromUint64[core.TransactionVersion](0),
+			Version:            felt.NewFromUint64[felt.TransactionVersion](0),
 		},
 	}
 }

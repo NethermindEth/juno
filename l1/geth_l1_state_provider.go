@@ -229,6 +229,7 @@ func gethLogToEth(l *types.Log) eth.Log {
 		topics[i] = eth.Hash(t)
 	}
 	return eth.Log{
+		Address:     eth.Address(l.Address),
 		Topics:      topics,
 		Data:        eth.DataBytes(l.Data),
 		BlockNumber: eth.HexU64(l.BlockNumber),

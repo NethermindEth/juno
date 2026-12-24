@@ -31,6 +31,7 @@ func (h *DataBytes) UnmarshalJSON(input []byte) error {
 // fields actually read today are declared; other fields in an eth_getLogs
 // response are silently dropped during unmarshal.
 type Log struct {
+	Address     Address   `json:"address"`
 	Topics      []Hash    `json:"topics"`
 	Data        DataBytes `json:"data"`
 	BlockNumber HexU64    `json:"blockNumber"`

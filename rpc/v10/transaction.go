@@ -13,6 +13,7 @@ import (
 	"github.com/NethermindEth/juno/blockchain/networks"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
+	"github.com/NethermindEth/juno/core/indexed"
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mempool"
@@ -73,8 +74,8 @@ func (h *Handler) AddTransaction(
 			return AddTxResponse{}, err
 		}
 
-		if h.receivedTransactionFeed != nil {
-			h.receivedTransactionFeed.Send(userTxn)
+		if h.receivedTransactionPub != nil {
+			h.receivedTransactionPub.Send(userTxn)
 		}
 	} else {
 		res, err = h.pushToFeederGateway(ctx, tx)
@@ -82,7 +83,7 @@ func (h *Handler) AddTransaction(
 			return AddTxResponse{}, err
 		}
 
-		if h.receivedTransactionFeed != nil {
+		if h.receivedTransactionPub != nil {
 			adaptedTxn, _, aErr := adaptAndCompileBroadcastedTxToCore(
 				ctx, h.compiler, tx, h.bcReader.Network(),
 			)
@@ -90,7 +91,7 @@ func (h *Handler) AddTransaction(
 				// Log error but don't fail the transaction submission
 				h.logger.Warn("Failed to adapt transaction for received feed", zap.Error(aErr))
 			} else {
-				h.receivedTransactionFeed.Send(adaptedTxn)
+				h.receivedTransactionPub.Send(adaptedTxn)
 			}
 		}
 	}
@@ -357,7 +358,7 @@ func (h *Handler) finalisedTransactionStatus(
 		index,
 	)
 	if err != nil {
-		if !errors.Is(err, db.ErrKeyNotFound) {
+		if !errors.Is(err, db.ErrKeyNotFound) && !errors.Is(err, indexed.ErrIndexOutOfBounds) {
 			return TransactionStatus{}, rpccore.ErrInternal.CloneWithData(err)
 		}
 		return TransactionStatus{}, rpccore.ErrTxnHashNotFound
@@ -505,11 +506,16 @@ func (h *Handler) TransactionByBlockIDAndIndex(
 	}
 
 	txn, err := h.bcReader.TransactionByBlockNumberAndIndex(blockNumber, uint64(txIndex))
-	if err != nil {
+	switch {
+	case err == nil:
+		return AdaptTransaction(txn, includeProofFacts), nil
+	case errors.Is(err, db.ErrKeyNotFound):
+		return Transaction{}, rpccore.ErrBlockNotFound
+	case errors.Is(err, indexed.ErrIndexOutOfBounds):
 		return Transaction{}, rpccore.ErrInvalidTxIndex
+	default:
+		return Transaction{}, rpccore.ErrInternal.CloneWithData(err.Error())
 	}
-
-	return AdaptTransaction(txn, includeProofFacts), nil
 }
 
 // TransactionReceiptByHash returns the receipt of a transaction identified by the given hash.
@@ -560,7 +566,7 @@ func (h *Handler) getFinalisedTransactionReceipt(
 		blockNumber, idx,
 	)
 	if err != nil {
-		if !errors.Is(err, db.ErrKeyNotFound) {
+		if !errors.Is(err, db.ErrKeyNotFound) && !errors.Is(err, indexed.ErrIndexOutOfBounds) {
 			return TransactionReceiptWithBlockInfo{}, rpccore.ErrInternal.CloneWithData(err)
 		}
 		return TransactionReceiptWithBlockInfo{}, rpccore.ErrTxnHashNotFound

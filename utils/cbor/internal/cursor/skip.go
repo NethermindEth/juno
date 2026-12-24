@@ -55,7 +55,7 @@ func (c *Cursor) skip(depth int) error {
 			return c.fail(ErrUnsupported, "tag 0 to 3, whose content is not checked")
 		}
 		// Only a tag whose content is another tag counts as a level, so a single tag is free.
-		if next, err := c.Peek(); err == nil && next&majorMask == MajorTag {
+		if next, err := c.Peek(); err == nil && next&MajorMask == MajorTag {
 			depth++
 			if depth > maxNestedLevels {
 				return errDepth(c.pos)

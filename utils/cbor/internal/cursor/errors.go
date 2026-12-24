@@ -15,7 +15,12 @@ var (
 
 // fail returns kind, wrapped with the current position and the reason.
 func (c *Cursor) fail(kind error, format string, args ...any) error {
-	return fmt.Errorf("%w at byte %d: %s", kind, c.pos, fmt.Sprintf(format, args...))
+	return ErrorAt(kind, c.pos, format, args...)
+}
+
+// ErrorAt wraps kind with the byte offset and the reason a read failed.
+func ErrorAt(kind error, pos int, format string, args ...any) error {
+	return fmt.Errorf("%w at byte %d: %s", kind, pos, fmt.Sprintf(format, args...))
 }
 
 func errDepth(pos int) error {

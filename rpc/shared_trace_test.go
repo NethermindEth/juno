@@ -40,11 +40,11 @@ func TestSharedTraceCacheInitialReads(t *testing.T) {
 	}
 	transactions := []core.Transaction{
 		&core.InvokeTransaction{
-			Version:         new(core.TransactionVersion),
+			Version:         new(felt.TransactionVersion),
 			TransactionHash: felt.NewFromUint64[felt.TransactionHash](1),
 		},
 		&core.InvokeTransaction{
-			Version:         new(core.TransactionVersion),
+			Version:         new(felt.TransactionVersion),
 			TransactionHash: felt.NewFromUint64[felt.TransactionHash](2),
 		},
 	}
@@ -145,11 +145,11 @@ func TestSharedFeederTraceCachePreservesVersionShapes(t *testing.T) {
 	}
 	txs := []core.Transaction{
 		&core.DeployTransaction{
-			Version:         new(core.TransactionVersion),
+			Version:         new(felt.TransactionVersion),
 			TransactionHash: felt.NewFromUint64[felt.TransactionHash](1),
 		},
 		&core.L1HandlerTransaction{
-			Version:         new(core.TransactionVersion),
+			Version:         new(felt.TransactionVersion),
 			TransactionHash: felt.NewFromUint64[felt.TransactionHash](2),
 		},
 	}
@@ -211,7 +211,7 @@ func TestSharedTraceCacheCoordinatesConcurrentVersions(t *testing.T) {
 				}
 				txs := []core.Transaction{
 					&core.InvokeTransaction{
-						Version:         new(core.TransactionVersion),
+						Version:         new(felt.TransactionVersion),
 						TransactionHash: felt.NewFromUint64[felt.TransactionHash](1),
 					},
 				}
@@ -328,7 +328,7 @@ func TestSharedTraceCacheReleasesFailedProducer(t *testing.T) {
 	}
 	txs := []core.Transaction{
 		&core.InvokeTransaction{
-			Version:         new(core.TransactionVersion),
+			Version:         new(felt.TransactionVersion),
 			TransactionHash: felt.NewFromUint64[felt.TransactionHash](1),
 		},
 	}
@@ -365,7 +365,7 @@ func TestSharedTraceCacheEachProducer(t *testing.T) {
 				txs := []core.Transaction{
 					&core.InvokeTransaction{
 						TransactionHash: new(felt.One[felt.TransactionHash]()),
-						Version:         new(core.TransactionVersion),
+						Version:         new(felt.TransactionVersion),
 					},
 				}
 				receipts := []*core.TransactionReceipt{{

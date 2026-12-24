@@ -17,9 +17,9 @@
 | `rpc-max-block-scan` | `18446744073709551615` | Maximum number of blocks scanned in single starknet_getEvents call |
 | `rpc-max-concurrent-requests` | `1024` | Maximum concurrent RPC requests, over HTTP and websocket together; 0 disables the limit |
 | `rpc-max-request-queue` | `2048` | Maximum number of HTTP RPC requests to queue after reaching rpc-max-concurrent-requests limit. Websocket requests are never queued |
-| `rpc-max-subscriptions` | `0` | Maximum subscriptions one websocket connection may hold. The limit is per connection so that one client cannot take the slots another needs; multiplied by rpc-max-ws-connections it is the most the process will carry. 0 disables the limit |
-| `rpc-max-subscriptions-memory` | `10% of available memory (min 256, max 4096)` | Size (in MBs) of memory all websocket subscriptions may hold together, estimated from their filters. Defaults to 10% of available memory (cgroup limit, else host RAM), clamped to [256, 4096] MB. 0 disables the limit |
-| `rpc-max-ws-connections` | `0` | Maximum concurrent websocket connections, across all RPC versions. 0 disables the limit |
+| `rpc-max-subscriptions` | `0` | Maximum subscriptions one websocket connection may hold. The limit is per connection so that one client cannot take the slots another needs; multiplied by rpc-max-ws-connections it is the most the process will carry. 0 (default) disables the limit |
+| `rpc-max-subscriptions-memory` | `0` | Maximum memory (in MB) that all websocket subscriptions may use together, across all connections. Once reached, new subscriptions are rejected until existing ones are closed. Usage is an estimate based on each subscription's filters (addresses and keys), not measured memory. 0 (default) disables the limit |
+| `rpc-max-ws-connections` | `0` | Maximum concurrent websocket connections, across all RPC versions. 0 (default) disables the limit |
 | `rpc-request-timeout` | `1m` | Maximum time for an RPC request to complete |
 
 ### WebSocket RPC
@@ -97,6 +97,7 @@
 | `db-cache-size` | `1024` | Determines the amount of memory (in megabytes) allocated for caching data in the database |
 | `db-compaction-concurrency` |  | DB compaction concurrency range. Format: N (lower=1, upper=N) or M,N (lower=M, upper=N). Default: 1,GOMAXPROCS/2 |
 | `db-compression` | `zstd` | Database compression profile. Options: zstd, snappy, minlz. Use zstd for low storage |
+| `db-fast-decoder` | `false` | Use an experimental, faster decoder when reading data from the database |
 | `db-max-handles` | `half of process fd limit (min 1024, max 1048576)` | A soft limit on the number of open files that can be used by the DB. When not set, defaults to half of the process fd limit (min 1024, max 1048576) |
 | `db-memtable-count` | `2` | Determines the number of memtables the database can queue before stalling writes |
 | `db-memtable-size` | `256` | Determines the amount of memory (in MBs) allocated for database memtables |
@@ -177,3 +178,4 @@
 | `config` |  | The YAML configuration file |
 | `new-state` | `false` | EXPERIMENTAL: Use the new state package implementation |
 | `plugin-path` |  | Path to the plugin .so file |
+| `use-broadcast` | `false` | EXPERIMENTAL: Route event streams through the ring-buffer broadcaster instead of feeds |

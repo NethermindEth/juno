@@ -176,7 +176,7 @@ func populatedDeclaredClassDefinition() core.DeclaredClassDefinition {
 }
 
 func populatedDeclareTransaction() core.DeclareTransaction {
-	version := felt.FromUint64[core.TransactionVersion](3)
+	version := felt.FromUint64[felt.TransactionVersion](3)
 	return core.DeclareTransaction{
 		TransactionHash:       felt.NewFromUint64[felt.TransactionHash](1),
 		ClassHash:             felt.NewFromUint64[felt.ClassHash](2),
@@ -198,7 +198,7 @@ func populatedDeclareTransaction() core.DeclareTransaction {
 }
 
 func populatedDeployTransaction() core.DeployTransaction {
-	version := felt.FromUint64[core.TransactionVersion](0)
+	version := felt.FromUint64[felt.TransactionVersion](0)
 	return core.DeployTransaction{
 		TransactionHash:     felt.NewFromUint64[felt.TransactionHash](13),
 		ContractAddressSalt: felt.NewFromUint64[felt.Felt](14),
@@ -210,7 +210,7 @@ func populatedDeployTransaction() core.DeployTransaction {
 }
 
 func populatedL1HandlerTransaction() core.L1HandlerTransaction {
-	version := felt.FromUint64[core.TransactionVersion](0)
+	version := felt.FromUint64[felt.TransactionVersion](0)
 	return core.L1HandlerTransaction{
 		TransactionHash:    felt.NewFromUint64[felt.TransactionHash](18),
 		ContractAddress:    felt.NewFromUint64[felt.Address](19),
@@ -314,7 +314,7 @@ func populatedHeader() core.Header {
 }
 
 func populatedInvokeTransaction() core.InvokeTransaction {
-	version := felt.FromUint64[core.TransactionVersion](3)
+	version := felt.FromUint64[felt.TransactionVersion](3)
 	return core.InvokeTransaction{
 		TransactionHash:       felt.NewFromUint64[felt.TransactionHash](1),
 		CallData:              []felt.Felt{felt.FromUint64[felt.Felt](2)},

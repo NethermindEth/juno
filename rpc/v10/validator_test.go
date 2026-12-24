@@ -94,7 +94,7 @@ func TestVersion0x3Validation(t *testing.T) {
 			daMode := rpc.DAModeL1
 			tx := rpc.Transaction{
 				Type:    rpc.TxnInvoke,
-				Version: felt.NewUnsafeFromString[felt.Felt](txVer.version),
+				Version: felt.NewUnsafeFromString[felt.TransactionVersion](txVer.version),
 				Nonce:   new(felt.Zero[felt.Felt]()),
 				ResourceBounds: &rpc.ResourceBoundsMap{
 					L1Gas: rpc.ResourceBounds{

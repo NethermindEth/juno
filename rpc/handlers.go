@@ -5,10 +5,10 @@ import (
 
 	"github.com/NethermindEth/juno/blockchain"
 	"github.com/NethermindEth/juno/blockchain/networks"
+	"github.com/NethermindEth/juno/broadcaster"
 	"github.com/NethermindEth/juno/clients/feeder"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
-	"github.com/NethermindEth/juno/feed"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mempool"
 	rpccore "github.com/NethermindEth/juno/rpc/rpccore"
@@ -119,9 +119,11 @@ func (h *Handler) WithSubmittedTransactionsCache(cache *rpccore.TransactionCache
 	return h
 }
 
-func (h *Handler) WithReceivedTransactionFeed(feed *feed.Feed[core.Transaction]) *Handler {
-	h.rpcv9Handler.WithReceivedTransactionFeed(feed)
-	h.rpcv10Handler.WithReceivedTransactionFeed(feed)
+func (h *Handler) WithReceivedTransactionHub(
+	hub broadcaster.BroadcastHub[core.Transaction],
+) *Handler {
+	h.rpcv9Handler.WithReceivedTransactionHub(hub)
+	h.rpcv10Handler.WithReceivedTransactionHub(hub)
 	return h
 }
 
@@ -318,8 +320,8 @@ func (h *Handler) MethodsV0_10() ([]jsonrpc.Method, string) {
 		{
 			Name: "starknet_subscribeNewTransactionReceipts",
 			Params: []jsonrpc.Parameter{
-				{Name: paramSenderAddress, Optional: true},
 				{Name: paramFinalityStatus, Optional: true},
+				{Name: paramSenderAddress, Optional: true},
 			},
 			Handler: h.rpcv10Handler.SubscribeNewTransactionReceipts,
 		},
@@ -537,8 +539,8 @@ func (h *Handler) MethodsV0_9() ([]jsonrpc.Method, string) {
 		{
 			Name: "starknet_subscribeNewTransactionReceipts",
 			Params: []jsonrpc.Parameter{
-				{Name: paramSenderAddress, Optional: true},
 				{Name: paramFinalityStatus, Optional: true},
+				{Name: paramSenderAddress, Optional: true},
 			},
 			Handler: h.rpcv9Handler.SubscribeNewTransactionReceipts,
 		},

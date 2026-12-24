@@ -50,6 +50,7 @@ func TestLog_UnmarshalJSON_GethParity(t *testing.T) {
 	for i := range g.Topics {
 		assert.Equal(t, g.Topics[i].Bytes(), ours.Topics[i].Bytes(), "topic[%d]", i)
 	}
+	assert.Equal(t, g.Address.Bytes(), ours.Address.Bytes())
 	assert.Equal(t, g.Data, []byte(ours.Data))
 	assert.Equal(t, g.BlockNumber, uint64(ours.BlockNumber))
 	assert.Equal(t, g.Removed, ours.Removed)

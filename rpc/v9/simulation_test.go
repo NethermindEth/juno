@@ -247,7 +247,7 @@ func TestSimulateTransactionsShouldErrorWithoutSenderAddressOrResourceBounds(t *
 		},
 	}
 
-	version3 := felt.FromUint64[felt.Felt](3)
+	version3 := felt.FromUint64[felt.TransactionVersion](3)
 
 	tests := []struct {
 		name         string

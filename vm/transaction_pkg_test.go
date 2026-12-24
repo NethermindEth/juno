@@ -132,7 +132,7 @@ func TestTransactionMarshal(t *testing.T) {
 			// No real on-chain tx carries proof_facts yet, so the transaction is handcrafted.
 			Txn: &core.InvokeTransaction{
 				TransactionHash:      felt.NewUnsafeFromString[felt.TransactionHash]("0xdeadbeef"),
-				Version:              felt.NewFromUint64[core.TransactionVersion](3),
+				Version:              felt.NewFromUint64[felt.TransactionVersion](3),
 				SenderAddress:        felt.NewUnsafeFromString[felt.Address]("0x1"),
 				TransactionSignature: []felt.Felt{felt.FromUint64[felt.Felt](1), felt.FromUint64[felt.Felt](2)},
 				CallData:             []felt.Felt{felt.FromUint64[felt.Felt](1)},

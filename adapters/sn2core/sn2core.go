@@ -200,7 +200,7 @@ func AdaptDeclareTransaction(t *starknet.Transaction) *core.DeclareTransaction {
 		MaxFee:                t.MaxFee,
 		TransactionSignature:  *t.Signature,
 		Nonce:                 t.Nonce,
-		Version:               (*core.TransactionVersion)(t.Version),
+		Version:               t.Version,
 		ClassHash:             t.ClassHash,
 		CompiledClassHash:     t.CompiledClassHash,
 		ResourceBounds:        adaptResourceBounds(t.ResourceBounds),
@@ -253,7 +253,7 @@ func AdaptDeployTransaction(t *starknet.Transaction) *core.DeployTransaction {
 		ContractAddress:     t.ContractAddress,
 		ClassHash:           t.ClassHash,
 		ConstructorCallData: *t.ConstructorCallData,
-		Version:             (*core.TransactionVersion)(t.Version),
+		Version:             t.Version,
 	}
 }
 
@@ -266,7 +266,7 @@ func AdaptInvokeTransaction(t *starknet.Transaction) *core.InvokeTransaction {
 		CallData:              *t.CallData,
 		TransactionSignature:  *t.Signature,
 		MaxFee:                t.MaxFee,
-		Version:               (*core.TransactionVersion)(t.Version),
+		Version:               t.Version,
 		SenderAddress:         t.SenderAddress,
 		ResourceBounds:        adaptResourceBounds(t.ResourceBounds),
 		Tip:                   safeFeltToUint64(t.Tip),
@@ -285,7 +285,7 @@ func AdaptL1HandlerTransaction(t *starknet.Transaction) *core.L1HandlerTransacti
 		EntryPointSelector: t.EntryPointSelector,
 		Nonce:              t.Nonce,
 		CallData:           *t.CallData,
-		Version:            (*core.TransactionVersion)(t.Version),
+		Version:            t.Version,
 	}
 }
 

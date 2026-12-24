@@ -120,8 +120,8 @@ func DecodeNode(blob []byte, hash *felt.Felt, pathLen, maxPathLen uint8) (Node, 
 		}
 	}
 
-	nodeType := blob[0]
-	blob = blob[1:]
+	//nolint:gosec // G602: blob is non-empty, checked at the top of DecodeNode
+	nodeType, blob := blob[0], blob[1:]
 
 	switch nodeType {
 	case binaryNodeType:

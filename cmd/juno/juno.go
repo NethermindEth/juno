@@ -114,6 +114,7 @@ const (
 	dbCompactionConcurrencyF            = "db-compaction-concurrency"
 	dbMemtableSizeF                     = "db-memtable-size"
 	dbMemtableCountF                    = "db-memtable-count"
+	dbFastDecoderF                      = "db-fast-decoder"
 	dbCompressionF                      = "db-compression"
 	rpcRequestTimeoutF                  = "rpc-request-timeout"
 	rpcMaxConcurrentRequestsF           = "rpc-max-concurrent-requests"
@@ -131,6 +132,7 @@ const (
 	maxCompilationCPUTimeF              = "max-compilation-cpu-time"
 	disableReceivedTxnStreamF           = "disable-received-txn-stream"
 	newStateF                           = "new-state"
+	useBroadcastF                       = "use-broadcast"
 	pruneModeF                          = node.PruneModeFlag
 	pruneMinAgeF                        = node.PruneMinAgeFlag
 
@@ -189,16 +191,19 @@ const (
 	defaultSubmittedTransactionsCacheSize     = 10_000
 	defaultSubmittedTransactionsCacheEntryTTL = 5 * time.Minute
 	defaultNewState                           = false
+	defaultUseBroadcast                       = false
 	defaultDisableRPCBatchRequests            = false
 	defaultDBCompactionConcurrency            = ""
 	defaultDBMemtableSize                     = 256
 	defaultDBMemtableCount                    = 2
+	defaultDBFastDecoder                      = false
 	defaultDBCompression                      = "zstd"
 	defaultRPCRequestTimeout                  = 1 * time.Minute
 	defaultRPCMaxConcurrentRequests           = 1024
 	defaultRPCMaxQueuedRequests               = 2048
 	defaultRPCMaxWSConnections                = 0
 	defaultRPCMaxSubscriptions                = 0
+	defaultRPCMaxSubscriptionsMemory          = 0
 	defaultRPCMaxBatchSize                    = 1000
 	defaultRPCMaxBatchResponseSize            = 64 // MB
 	defaultRPCBatchConcurrency                = uint(0)
@@ -304,6 +309,7 @@ const (
 	dbMemtableSizeUsage  = "Determines the amount of memory (in MBs) allocated for database memtables."
 	dbMemtableCountUsage = "Determines the number of memtables the database can " +
 		"queue before stalling writes."
+	dbFastDecoderUsage = "Use an experimental, faster decoder when reading data from the database."
 	dbCompressionUsage = "Database compression profile. Options: zstd, snappy, minlz. " +
 		"Use zstd for low storage."
 	rpcRequestTimeoutUsage        = "Maximum time for an RPC request to complete."
@@ -312,14 +318,15 @@ const (
 	rpcMaxRequestQueueUsage = "Maximum number of HTTP RPC requests to queue after " +
 		"reaching rpc-max-concurrent-requests limit. Websocket requests are never queued."
 	rpcMaxWSConnectionsUsage = "Maximum concurrent websocket connections, across all " +
-		"RPC versions. 0 disables the limit."
+		"RPC versions. 0 (default) disables the limit."
 	rpcMaxSubscriptionsUsage = "Maximum subscriptions one websocket connection may hold. " +
 		"The limit is per connection so that one client cannot take the slots another needs; " +
 		"multiplied by rpc-max-ws-connections it is the most the process will carry. " +
-		"0 disables the limit."
-	rpcMaxSubscriptionsMemoryUsage = "Size (in MBs) of memory all websocket subscriptions " +
-		"may hold together, estimated from their filters. Defaults to 10% of available memory " +
-		"(cgroup limit, else host RAM), clamped to [256, 4096] MB. 0 disables the limit."
+		"0 (default) disables the limit."
+	rpcMaxSubscriptionsMemoryUsage = "Maximum memory (in MB) that all websocket subscriptions " +
+		"may use together, across all connections. Once reached, new subscriptions are rejected " +
+		"until existing ones are closed. Usage is an estimate based on each subscription's " +
+		"filters (addresses and keys), not measured memory. 0 (default) disables the limit."
 	rpcMaxBatchSizeUsage = "Maximum number of calls in a single batch request. " +
 		"0 disables the limit."
 	rpcMaxBatchResponseSizeUsage = "Size (in MBs) at which a batch stops being processed. " +
@@ -371,7 +378,9 @@ const (
 		"submitted through this node — these transactions are local to the node " +
 		"and are not sourced from the network. When this flag is enabled, the " +
 		"node will no longer notify subscribers about transactions submitted through it."
-	newStateUsage = "EXPERIMENTAL: Use the new state package implementation."
+	newStateUsage     = "EXPERIMENTAL: Use the new state package implementation."
+	useBroadcastUsage = "EXPERIMENTAL: Route event streams through the ring-buffer broadcaster " +
+		"instead of feeds"
 )
 
 var Version string
@@ -566,7 +575,6 @@ func NewCmd(config *node.Config, run func(*cobra.Command, []string) error) *cobr
 	defaultNetwork := networks.Mainnet
 	defaultRPCSyncMode := rpcsource.Follow
 	defaultMaxVMs := 3 * runtime.GOMAXPROCS(0)
-	defaultRPCMaxSubscriptionsMemory := node.DefaultRPCMaxSubscriptionsMemory()
 	defaultCNUnverifiableRange := []int{} // Uint64Slice is not supported in Flags()
 
 	// --- HTTP RPC ---
@@ -715,9 +723,10 @@ func NewCmd(config *node.Config, run func(*cobra.Command, []string) error) *cobr
 	junoCmd.Flags().Uint(dbMemtableSizeF, defaultDBMemtableSize, dbMemtableSizeUsage)
 	junoCmd.Flags().Uint(dbMemtableCountF, defaultDBMemtableCount, dbMemtableCountUsage)
 	junoCmd.Flags().String(dbCompressionF, defaultDBCompression, dbCompressionUsage)
+	junoCmd.Flags().Bool(dbFastDecoderF, defaultDBFastDecoder, dbFastDecoderUsage)
 	setCategory(junoCmd, catDatabase,
 		dbPathF, dbCacheSizeF, dbMaxHandlesF,
-		dbCompactionConcurrencyF, dbMemtableSizeF, dbMemtableCountF, dbCompressionF,
+		dbCompactionConcurrencyF, dbMemtableSizeF, dbMemtableCountF, dbCompressionF, dbFastDecoderF,
 	)
 
 	// --- Transaction Cache ---
@@ -823,7 +832,8 @@ func NewCmd(config *node.Config, run func(*cobra.Command, []string) error) *cobr
 	junoCmd.Flags().StringVar(&cfgFile, configF, defaultConfig, configFlagUsage)
 	junoCmd.Flags().String(pluginPathF, defaultPluginPath, pluginPathUsage)
 	junoCmd.Flags().Bool(newStateF, defaultNewState, newStateUsage)
-	setCategory(junoCmd, catMisc, configF, pluginPathF, newStateF)
+	junoCmd.Flags().Bool(useBroadcastF, defaultUseBroadcast, useBroadcastUsage)
+	setCategory(junoCmd, catMisc, configF, pluginPathF, newStateF, useBroadcastF)
 
 	junoCmd.SetUsageFunc(writeGroupedUsage)
 	junoCmd.AddCommand(GenP2PKeyPair(), DBCmd(defaultDBPath), CompileSierraCmd())

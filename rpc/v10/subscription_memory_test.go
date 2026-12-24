@@ -10,12 +10,14 @@ import (
 	"testing/synctest"
 
 	"github.com/NethermindEth/juno/blockchain"
+	"github.com/NethermindEth/juno/broadcaster"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mocks"
 	"github.com/NethermindEth/juno/rpc/rpccore"
 	rpcv10 "github.com/NethermindEth/juno/rpc/v10"
+	"github.com/NethermindEth/juno/sync"
 	"github.com/NethermindEth/juno/utils/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -84,7 +86,7 @@ func TestSubscriptionMemoryEstimateCoversRealUsage(t *testing.T) {
 			return err
 		}},
 		{"receipts, 1024 senders", func(h *rpcv10.Handler, ctx context.Context) *jsonrpc.Error {
-			_, err := h.SubscribeNewTransactionReceipts(ctx, addrs(1024), nil)
+			_, err := h.SubscribeNewTransactionReceipts(ctx, nil, addrs(1024))
 			return err
 		}},
 	}
@@ -97,6 +99,7 @@ func TestSubscriptionMemoryEstimateCoversRealUsage(t *testing.T) {
 				filter := mocks.NewMockEventFilterer(ctrl)
 				chain.EXPECT().Height().Return(uint64(10), nil).AnyTimes()
 				chain.EXPECT().L1Head().Return(core.L1Head{BlockNumber: 9}, nil).AnyTimes()
+				chain.EXPECT().L1HeadsSource().Return(broadcaster.New[*core.L1Head]()).AnyTimes()
 				chain.EXPECT().BlockHeaderByNumber(gomock.Any()).
 					Return(&core.Header{Number: 10}, nil).AnyTimes()
 				chain.EXPECT().BlockCommitmentsByNumber(gomock.Any()).
@@ -110,7 +113,7 @@ func TestSubscriptionMemoryEstimateCoversRealUsage(t *testing.T) {
 				filter.EXPECT().Close().Return(nil).AnyTimes()
 
 				limiter := rpccore.NewSubscriptionMemoryLimiter(0)
-				handler := rpcv10.New(chain, nil, nil, log.NewNopZapLogger()).
+				handler := rpcv10.New(chain, new(sync.NoopSynchronizer), nil, log.NewNopZapLogger()).
 					WithSubscriptionMemoryLimiter(limiter)
 
 				connCtx, cancel := context.WithCancel(t.Context())

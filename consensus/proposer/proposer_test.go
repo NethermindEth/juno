@@ -288,7 +288,7 @@ func buildRandomTransaction(t *testing.T, nonce uint64) core.Transaction {
 	return &core.InvokeTransaction{
 		TransactionHash: &hash,
 		SenderAddress:   felt.NewUnsafeFromString[felt.Address]("0x101"),
-		Version:         felt.NewFromUint64[core.TransactionVersion](3),
+		Version:         felt.NewFromUint64[felt.TransactionVersion](3),
 		Nonce:           felt.NewFromUint64[felt.Felt](nonce),
 		TransactionSignature: []felt.Felt{
 			felt.UnsafeFromString[felt.Felt](
