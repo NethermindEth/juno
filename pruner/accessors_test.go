@@ -214,6 +214,70 @@ func TestPruneUpto_RollingCarveOut(t *testing.T) {
 	}
 }
 
+// TestPruneUpto_CarveOutPreservedOnCancel verifies that cancelling PruneUpto
+// either before the loop starts or mid-loop never deletes the hash→number
+// carve-out at oldestKept-1.
+func TestPruneUpto_CarveOutPreservedOnCancel(t *testing.T) {
+	const totalBlocks uint64 = 40
+	lag := core.BlockHashLag
+
+	t.Run("already cancelled context", func(t *testing.T) {
+		for _, layout := range layouts {
+			t.Run(layout.String(), func(t *testing.T) {
+				database, blocks := storeBlocks(t, 0, totalBlocks, layout)
+
+				// Initial prune to 20 establishes carve-out at block 19.
+				pruned, oldestKept, err := pruner.PruneUpto(
+					t.Context(), database, 20, testTargetBatchByteSize,
+				)
+				require.NoError(t, err)
+				require.Equal(t, uint64(20), pruned)
+				require.Equal(t, uint64(20), oldestKept)
+
+				// Call PruneUpto with an already-cancelled context.
+				ctx, cancel := context.WithCancel(t.Context())
+				cancel()
+
+				pruned, oldestKept, err = pruner.PruneUpto(
+					ctx, database, 30, testTargetBatchByteSize,
+				)
+				require.NoError(t, err)
+				assert.Equal(t, uint64(0), pruned)
+				assert.Equal(t, uint64(20), oldestKept)
+				testutils.AssertPostPruneState(t, database, blocks, 20, lag)
+			})
+		}
+	})
+
+	t.Run("mid-loop cancel", func(t *testing.T) {
+		for _, layout := range layouts {
+			t.Run(layout.String(), func(t *testing.T) {
+				database, blocks := storeBlocks(t, 0, totalBlocks, layout)
+
+				// Initial prune to 20 establishes carve-out at block 19.
+				pruned, oldestKept, err := pruner.PruneUpto(
+					t.Context(), database, 20, testTargetBatchByteSize,
+				)
+				require.NoError(t, err)
+				require.Equal(t, uint64(20), pruned)
+				require.Equal(t, uint64(20), oldestKept)
+
+				// Prune to 30, cancelling mid-loop.
+				ctx, cancel := context.WithCancel(t.Context())
+				wrapped := &cancelAfterGets{KeyValueStore: database, cancel: cancel, after: 5}
+
+				pruned, oldestKept, err = pruner.PruneUpto(
+					ctx, wrapped, 30, testTargetBatchByteSize,
+				)
+				require.NoError(t, err)
+				require.Greater(t, pruned, uint64(0))
+				require.Less(t, oldestKept, uint64(30))
+				testutils.AssertPostPruneState(t, database, blocks, oldestKept, lag)
+			})
+		}
+	})
+}
+
 // TestPruneBlockDataUpto exercises the range-tombstone half on its own,
 // confirming the BlockHashLag carve-out for headers without the per-block
 // hash-keyed work that PruneUpto wraps around it.
