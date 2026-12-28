@@ -112,6 +112,7 @@ func AdaptExecutionResources(er *core.ExecutionResources) *receipt.Receipt_Execu
 	}
 	if tgs := er.TotalGasConsumed; tgs != nil {
 		totalL1Gas = felt.NewFromUint64[felt.Felt](tgs.L1Gas)
+		l2Gas = felt.NewFromUint64[felt.Felt](tgs.L2Gas)
 	}
 
 	return &receipt.Receipt_ExecutionResources{
