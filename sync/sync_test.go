@@ -34,6 +34,44 @@ func TestNoopSynchronizerPreConfirmedChain(t *testing.T) {
 	require.ErrorIs(t, err, pending.ErrPreConfirmedNotFound)
 }
 
+func TestSyncStopsAtBlock(t *testing.T) {
+	client := feeder.NewTestClient(t, &networks.Mainnet)
+	gw := adaptfeeder.New(client)
+	bc := blockchain.New(
+		memory.New(),
+		&networks.Mainnet,
+		blockchain.WithNewState(statetestutils.UseNewState()),
+	)
+	// The gateway also has block 2, so stopping at 1 leaves a block behind.
+	const stopAt = 1
+
+	for _, name := range []string{"syncs up to the block", "already at the block"} {
+		t.Run(name, func(t *testing.T) {
+			dataSource := &unreliableDataSource{
+				DataSource: sync.NewFeederGatewayDataSource(bc, gw),
+			}
+			synchronizer := sync.New(
+				bc,
+				dataSource,
+				gw,
+				log.NewNopZapLogger(),
+				sync.WithPreConfirmed(preconfirmed.WithPollInterval(0)),
+				sync.WithBroadcasterKind(broadcastertestutils.Kind()),
+				sync.WithStopAtBlock(stopAt),
+			)
+			ctx, cancel := context.WithTimeout(t.Context(), 10*timeout)
+			defer cancel()
+
+			require.NoError(t, synchronizer.Run(ctx))
+			require.NoError(t, ctx.Err(), "Run must return by itself")
+
+			height, err := bc.Height()
+			require.NoError(t, err)
+			require.Equal(t, uint64(stopAt), height)
+		})
+	}
+}
+
 func TestSyncBlocks(t *testing.T) {
 	client := feeder.NewTestClient(t, &networks.Mainnet)
 	gw := adaptfeeder.New(client)

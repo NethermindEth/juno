@@ -138,8 +138,9 @@ type Config struct {
 
 	ForbidRPCBatchRequests bool `mapstructure:"disable-rpc-batch-requests"`
 
-	DisableReceivedTxnStream bool `mapstructure:"disable-received-txn-stream"`
-	DisableSync              bool `mapstructure:"disable-sync"`
+	DisableReceivedTxnStream bool   `mapstructure:"disable-received-txn-stream"`
+	DisableSync              bool   `mapstructure:"disable-sync"`
+	SyncStopAtBlock          uint64 `mapstructure:"sync-stop-at-block"`
 
 	RPCSyncURL  string         `mapstructure:"rpc-sync-url"`
 	RPCSyncMode rpcsource.Mode `mapstructure:"rpc-sync-mode"`
@@ -578,6 +579,7 @@ func New(cfg *Config, version string, logLevel *log.Level) (*Node, error) {
 				logger,
 				sync.WithPreConfirmed(preConfirmedOpts...),
 				sync.WithReadOnlyBlockchain(dbIsRemote),
+				sync.WithStopAtBlock(cfg.SyncStopAtBlock),
 				sync.WithBroadcasterKind(cfg.BroadcasterKind()),
 			)
 			synchronizer.WithPlugin(junoPlugin)

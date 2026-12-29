@@ -119,6 +119,7 @@ type options struct {
 	preConfirmed       []preconfirmed.Option
 	readOnlyBlockchain bool
 	broadcasterKind    broadcaster.Kind
+	stopAtBlock        uint64
 }
 
 // WithBroadcasterKind selects the backend for the synchronizer's event hubs.
@@ -141,6 +142,12 @@ func WithReadOnlyBlockchain(readOnly bool) Option {
 	return func(o *options) { o.readOnlyBlockchain = readOnly }
 }
 
+// WithStopAtBlock makes Run return once the given block is stored, without fetching any later
+// block; zero syncs forever.
+func WithStopAtBlock(number uint64) Option {
+	return func(o *options) { o.stopAtBlock = number }
+}
+
 // Synchronizer fetches blocks from its DataSource and stores them in the blockchain
 type Synchronizer struct {
 	blockchain          *blockchain.Blockchain
@@ -159,6 +166,7 @@ type Synchronizer struct {
 
 	preConfirmedPoller *preconfirmed.Poller
 
+	stopAtBlock uint64 // If zero, sync never stops
 	catchUpMode bool
 	plugin      junoplugin.JunoPlugin
 
@@ -191,6 +199,7 @@ func New(
 		newHeadsPub:        newHeadsHub.NewPublisher(),
 		reorgHub:           reorgHub,
 		reorgPub:           reorgHub.NewPublisher(),
+		stopAtBlock:        cfg.stopAtBlock,
 
 		logger:   logger,
 		listener: &SelectiveListener{},
@@ -478,6 +487,10 @@ func (s *Synchronizer) storeTask(
 			s.logger.Error("Plugin NewBlock failure:", zap.Error(err))
 		}
 	}
+
+	if s.isPastStopBlock(block.Number + 1) {
+		resetStreams() // wakes syncBlocks, which then returns
+	}
 }
 
 func (s *Synchronizer) revertTask(
@@ -525,7 +538,14 @@ func (s *Synchronizer) nextHeight() uint64 {
 	return 0
 }
 
+// isPastStopBlock reports whether height is above the block to stop at.
+func (s *Synchronizer) isPastStopBlock(height uint64) bool {
+	return s.stopAtBlock != 0 && height > s.stopAtBlock
+}
+
 func (s *Synchronizer) syncBlocks(syncCtx context.Context) {
+	syncCtx, syncCancel := context.WithCancel(syncCtx)
+	defer syncCancel()
 	defer func() {
 		s.startingBlockNumber.Store(nil)
 		s.startingBlockHeader.Store(nil)
@@ -538,6 +558,11 @@ func (s *Synchronizer) syncBlocks(syncCtx context.Context) {
 
 	if s.readOnlyBlockchain {
 		s.pollLatest(syncCtx)
+		return
+	}
+
+	if s.isPastStopBlock(nextHeight) {
+		s.logger.Info("Already at or past the stop block", zap.Uint64("height", nextHeight-1))
 		return
 	}
 
@@ -561,8 +586,12 @@ func (s *Synchronizer) syncBlocks(syncCtx context.Context) {
 			case <-syncCtx.Done():
 				return
 			default:
-				streamCtx, streamCancel = context.WithCancel(syncCtx)
 				nextHeight = s.nextHeight()
+				if s.isPastStopBlock(nextHeight) {
+					s.logger.Info("Reached the stop block", zap.Uint64("height", nextHeight-1))
+					return
+				}
+				streamCtx, streamCancel = context.WithCancel(syncCtx)
 				fetchers, verifiers = s.setupWorkers()
 				pollPreConfirmedWg.Go(func() { s.pollPreConfirmedData(streamCtx) })
 				s.logger.Warn("Restarting sync process",
@@ -571,6 +600,13 @@ func (s *Synchronizer) syncBlocks(syncCtx context.Context) {
 				)
 			}
 		default:
+		}
+
+		if s.isPastStopBlock(nextHeight) {
+			// Every block up to the stop block is queued: wait until it is stored, or until a
+			// failure or reorg restarts the sync from the new height.
+			<-streamCtx.Done()
+			continue
 		}
 
 		curHeight, curStreamCtx, curCancel := nextHeight, streamCtx, streamCancel

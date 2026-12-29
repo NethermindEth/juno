@@ -67,6 +67,7 @@ const (
 	preConfirmedStaleAfterF             = "preconfirmed-stale-after"
 	preConfirmedOnDemandWaitF           = "preconfirmed-on-demand-wait"
 	disableSyncF                        = "disable-sync"
+	syncStopAtBlockF                    = "sync-stop-at-block"
 	rpcSyncURLF                         = "rpc-sync-url"
 	rpcSyncModeF                        = "rpc-sync-mode"
 	p2pF                                = "p2p"
@@ -153,6 +154,7 @@ const (
 	defaultPreConfirmedStaleAfter             = preconfirmed.DefaultStaleAfter
 	defaultPreConfirmedOnDemandWait           = preconfirmed.DefaultOnDemandWait
 	defaultDisableSync                        = false
+	defaultSyncStopAtBlock                    = 0
 	defaultRPCSyncURL                         = ""
 	defaultP2p                                = false
 	defaultP2pAddr                            = ""
@@ -251,8 +253,9 @@ const (
 	preConfirmedOnDemandWaitUsage = "Maximum time an RPC request waits for the pre_confirmed " +
 		"poll it triggered before answering with the pre_confirmed block already stored " +
 		"(0s: never waits)."
-	disableSyncUsage = "Disables L2 synchronization."
-	rpcSyncURLUsage  = "Starknet JSON-RPC v0.10 endpoint (http, https, ws or wss) " +
+	disableSyncUsage     = "Disables L2 synchronization."
+	syncStopAtBlockUsage = "Stops Juno once this block is stored. 0 syncs forever."
+	rpcSyncURLUsage      = "Starknet JSON-RPC v0.10 endpoint (http, https, ws or wss) " +
 		"to sync committed blocks from instead of the feeder gateway. " +
 		"Pre-confirmed data still comes from the feeder gateway."
 	rpcSyncModeUsage = "How committed-block sync uses --rpc-sync-url. " +
@@ -656,6 +659,7 @@ func NewCmd(config *node.Config, run func(*cobra.Command, []string) error) *cobr
 
 	// --- Sync & Polling ---
 	junoCmd.Flags().Bool(disableSyncF, defaultDisableSync, disableSyncUsage)
+	junoCmd.Flags().Uint64(syncStopAtBlockF, defaultSyncStopAtBlock, syncStopAtBlockUsage)
 	junoCmd.Flags().Duration(
 		preConfirmedPollIntervalF, defaultPreConfirmedPollInterval, preConfirmedPollIntervalUsage,
 	)
@@ -673,6 +677,7 @@ func NewCmd(config *node.Config, run func(*cobra.Command, []string) error) *cobr
 	junoCmd.Flags().Var(&defaultRPCSyncMode, rpcSyncModeF, rpcSyncModeUsage)
 	setCategory(junoCmd, catSyncPolling,
 		disableSyncF,
+		syncStopAtBlockF,
 		preConfirmedPollIntervalF,
 		preConfirmedStaleAfterF,
 		preConfirmedOnDemandWaitF,
