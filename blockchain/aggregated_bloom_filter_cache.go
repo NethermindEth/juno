@@ -3,6 +3,7 @@ package blockchain
 import (
 	"errors"
 	"fmt"
+	"sync"
 
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/utils/lru"
@@ -27,6 +28,8 @@ type EventFiltersCacheKey struct {
 // filter views for block ranges, supporting fallback loading and bulk insertion.
 // It is safe for concurrent use.
 type AggregatedBloomFilterCache struct {
+	mu           sync.RWMutex
+	gen          uint64
 	cache        *lru.Cache[EventFiltersCacheKey, *core.AggregatedBloomFilterView]
 	fallbackFunc func(EventFiltersCacheKey) (core.AggregatedBloomFilterView, error)
 }
@@ -53,12 +56,17 @@ func (c *AggregatedBloomFilterCache) WithFallback(
 
 // Reset clears the entire bloom filter cache, removing all stored filters.
 func (c *AggregatedBloomFilterCache) Reset() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.gen++
 	c.cache.Purge()
 }
 
 // SetMany inserts multiple aggregated bloom filter views into the cache.
 // Each view is keyed by its block range.
 func (c *AggregatedBloomFilterCache) SetMany(views []*core.AggregatedBloomFilterView) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	for _, view := range views {
 		c.cache.Add(
 			EventFiltersCacheKey{
@@ -203,6 +211,10 @@ func (it *MatchedBlockIterator) fillCurrentBits(fromAligned, toAligned uint64) e
 		return ErrAggregatedBloomFilterFallbackNil
 	}
 
+	it.cache.mu.RLock()
+	gen := it.cache.gen
+	it.cache.mu.RUnlock()
+
 	fetched, err := it.cache.fallbackFunc(key)
 	if err != nil {
 		return fmt.Errorf("fetching aggregated bloom filter via fallback: %w", err)
@@ -212,7 +224,11 @@ func (it *MatchedBlockIterator) fillCurrentBits(fromAligned, toAligned uint64) e
 		return ErrFetchedFilterBoundsMismatch
 	}
 
-	it.cache.cache.Add(EventFiltersCacheKey{fromBlock: filter.FromBlock(), toBlock: filter.ToBlock()}, filter)
+	it.cache.mu.Lock()
+	if it.cache.gen == gen {
+		it.cache.cache.Add(EventFiltersCacheKey{fromBlock: filter.FromBlock(), toBlock: filter.ToBlock()}, filter)
+	}
+	it.cache.mu.Unlock()
 
 	err = it.matcher.getCandidateBlocksForFilterInto(filter, it.currentBits)
 	if err != nil {

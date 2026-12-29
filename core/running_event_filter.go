@@ -242,24 +242,21 @@ func (f *RunningEventFilter) onReorg(writer db.KeyValueWriter) error {
 	curBlock := f.next - 1
 	// Falls into previous filter's range
 	if curBlock == currRangeStart-1 {
-		// Drop the persisted filter; in-memory clears are about to be discarded
-		// on swap and a future rollover will repopulate this window.
-		if err := AggregatedBloomFiltersBucket.Delete(writer, f.inner.RangeKey()); err != nil {
-			return fmt.Errorf(
-				"deleting stale persisted filter for window [%d,%d]: %w",
-				f.inner.FromBlock(), f.inner.ToBlock(), err,
-			)
-		}
-
 		rangeStartAligned := curBlock - (curBlock % NumBlocksPerFilter)
 		rangeEndAligned := rangeStartAligned + MaxBlockOffsetPerFilter
+		prevKey := db.AggregatedBloomFilterRangeKey{FromBlock: rangeStartAligned, ToBlock: rangeEndAligned}
 
-		lastStoredFilter, err := AggregatedBloomFiltersBucket.Get(
-			f.database,
-			db.AggregatedBloomFilterRangeKey{FromBlock: rangeStartAligned, ToBlock: rangeEndAligned},
-		)
+		lastStoredFilter, err := AggregatedBloomFiltersBucket.Get(f.database, prevKey)
 		if err != nil {
 			return err
+		}
+		// Drop the persisted filter for the previous window; in-memory clears
+		// are about to be applied and a future rollover will repopulate it.
+		if err := AggregatedBloomFiltersBucket.Delete(writer, prevKey); err != nil {
+			return fmt.Errorf(
+				"deleting stale persisted filter for window [%d,%d]: %w",
+				rangeStartAligned, rangeEndAligned, err,
+			)
 		}
 		f.inner = &lastStoredFilter
 	}
