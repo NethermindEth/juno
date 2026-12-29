@@ -238,6 +238,15 @@ func (n *Node) EstimateFee(
 	return estimates
 }
 
+// TraceBlockTransactions returns the traces of the transactions in the block. The call must
+// succeed.
+func (n *Node) TraceBlockTransactions(t testing.TB, blockID string) []TracedBlockTransaction {
+	t.Helper()
+	var traces []TracedBlockTransaction
+	n.MustCall(t, "starknet_traceBlockTransactions", `{"block_id":`+blockID+`}`, &traces)
+	return traces
+}
+
 // Simulate returns the simulated transactions. The call must succeed.
 func (n *Node) Simulate(
 	t testing.TB, blockID, flags string, transactions ...Transaction,
