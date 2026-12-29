@@ -162,14 +162,13 @@ func PruneBlockDataUpto(w db.KeyValueRangeDeleter, rangeEndExclusive uint64) err
 
 // pruneHashKeyedUpto deletes the hash-keyed indexes for every block in
 // [start, endExclusive), iterating per-block and rotating the batch
-// whenever its size exceeds targetBatchByteSize. Also point-deletes the
-// carve-out left at start-1 by the previous PruneUpto call. Owns its
-// own batch lifecycle and writes the final batch before returning.
+// whenever its size exceeds targetBatchByteSize. Owns its own batch
+// lifecycle and writes the final batch before returning.
 //
 // Indexes touched:
 //
-//   - BlockHeaderNumberByHash (skipping endExclusive-1, the carve-out
-//     for StateAtBlockHash(endExclusive.parentHash))
+//   - BlockHeaderNumberByHash (deletes blockNum-1 on each iteration so
+//     oldestKept-1 survives as the carve-out on completion or ctx cancel)
 //   - TransactionBlockNumbersAndIndicesByHash
 //   - L1HandlerTxnHashByMsgHash (only for L1 handler txs)
 //   - ContractStorageHistory / ContractNonceHistory / ContractClassHashHistory
@@ -187,16 +186,6 @@ func pruneHashKeyedUpto(
 	batch := database.NewBatch()
 	// batch is rotated below, so close whichever one is current at return.
 	defer func() { _ = batch.Close() }()
-	// Clean up the carve-out left by the previous PruneUpto call.
-	if start > 0 {
-		blockHash, err := core.GetBlockHeaderHashByNumber(database, start-1)
-		if err != nil {
-			return 0, err
-		}
-		if err := core.BlockHeaderNumbersByHashBucket.Delete(batch, blockHash); err != nil {
-			return 0, err
-		}
-	}
 
 	blockNum := start
 	for ; blockNum < endExclusive; blockNum++ {
@@ -204,18 +193,23 @@ func pruneHashKeyedUpto(
 			break
 		}
 
+		// Delete the previous block's hash→number mapping (the carve-out left
+		// by the previous iteration or previous PruneUpto call). Doing this
+		// inside the loop ensures the carve-out at oldestKept-1 survives if
+		// ctx is cancelled before the loop starts or mid-loop.
+		if blockNum > 0 {
+			prevHash, err := core.GetBlockHeaderHashByNumber(database, blockNum-1)
+			if err != nil {
+				return 0, err
+			}
+			if err := core.BlockHeaderNumbersByHashBucket.Delete(batch, prevHash); err != nil {
+				return 0, err
+			}
+		}
+
 		su, err := core.StateUpdatesByBlockNumberBucket.Get(database, blockNum)
 		if err != nil {
 			return 0, err
-		}
-
-		// Skip endExclusive-1: its hash→number mapping is the carve-out
-		// resolved by StateAtBlockHash(endExclusive.parentHash). Cleaned up
-		// by the next PruneUpto call via the start-1 branch above.
-		if blockNum != endExclusive-1 {
-			if err := core.BlockHeaderNumbersByHashBucket.Delete(batch, su.BlockHash); err != nil {
-				return 0, err
-			}
 		}
 
 		if err := deleteTransactionHashReverseLookups(database, batch, blockNum); err != nil {
