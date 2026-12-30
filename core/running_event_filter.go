@@ -22,10 +22,13 @@ type RunningEventFilterInitializer func(db.KeyValueStore) (*RunningEventFilter, 
 // reaches its capacity. It maintains the current state of event filtering across
 // the blockchain.
 type RunningEventFilter struct {
-	inner    *AggregatedBloomFilter // The current aggregated filter
-	next     uint64                 // The next block number to process
-	mu       sync.RWMutex
-	database db.KeyValueStore
+	inner *AggregatedBloomFilter // The current aggregated filter
+	next  uint64                 // The next block number to process
+	// The last completed window. A block is inserted before its batch is committed, so readers
+	// may need this window before they can find it in the database.
+	lastCompleted *AggregatedBloomFilter
+	mu            sync.RWMutex
+	database      db.KeyValueStore
 
 	initialize RunningEventFilterInitializer
 	initErr    error
@@ -119,6 +122,7 @@ func (f *RunningEventFilter) insert(
 			)
 		}
 		filter := NewAggregatedFilter(blockNumber + 1)
+		f.lastCompleted = f.inner
 		f.inner = &filter
 	}
 
@@ -215,6 +219,26 @@ func (f *RunningEventFilter) InnerFilter() (*AggregatedBloomFilter, error) {
 	return f.inner, nil
 }
 
+// WindowFilter returns the filter of the window starting at fromBlock if it is the current or the
+// last completed one, and nil otherwise. In that case the filter has to be read from the database.
+// The returned pointer aliases internal state and must not be modified.
+func (f *RunningEventFilter) WindowFilter(fromBlock uint64) (*AggregatedBloomFilter, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+
+	if err := f.ensureInit(); err != nil {
+		return nil, err
+	}
+
+	if f.inner.FromBlock() == fromBlock {
+		return f.inner, nil
+	}
+	if f.lastCompleted != nil && f.lastCompleted.FromBlock() == fromBlock {
+		return f.lastCompleted, nil
+	}
+	return nil, nil
+}
+
 // OnReorg reverts the last processed block from the running filter. Writes
 // the persisted-filter deletion on backward boundary cross directly to
 // f.database; use [RunningEventFilter.OnReorgWithBatch] to commit it
@@ -262,6 +286,7 @@ func (f *RunningEventFilter) onReorg(writer db.KeyValueWriter) error {
 			return err
 		}
 		f.inner = &lastStoredFilter
+		f.lastCompleted = nil
 	}
 
 	f.next = curBlock

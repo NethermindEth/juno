@@ -170,17 +170,13 @@ func (it *MatchedBlockIterator) fillCurrentBits(fromAligned, toAligned uint64) e
 		return nil
 	}
 
-	// Falls into range of running filter
-	runningFrom, err := it.runningFilter.FromBlock()
+	// Falls into the current or the last completed window of the running filter
+	windowFilter, err := it.runningFilter.WindowFilter(fromAligned)
 	if err != nil {
-		return fmt.Errorf("reading running filter from-block: %w", err)
+		return fmt.Errorf("reading running filter window: %w", err)
 	}
-	if fromAligned == runningFrom {
-		inner, err := it.runningFilter.InnerFilter()
-		if err != nil {
-			return fmt.Errorf("reading running filter inner filter: %w", err)
-		}
-		err = it.matcher.getCandidateBlocksForFilterInto(inner, it.currentBits)
+	if windowFilter != nil {
+		err = it.matcher.getCandidateBlocksForFilterInto(windowFilter, it.currentBits)
 		if err != nil {
 			return fmt.Errorf("getting candidate blocks for running filter: %w", err)
 		}
