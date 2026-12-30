@@ -1,109 +1,83 @@
 package rpcv10_test
 
 import (
+	"errors"
 	"fmt"
-	"math/big"
 	"testing"
 
-	"github.com/NethermindEth/juno/adapters/adaptfeeder"
-	"github.com/NethermindEth/juno/blockchain/networks"
-	clientFeeder "github.com/NethermindEth/juno/clients/feeder"
-	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
-	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mocks"
-	"github.com/NethermindEth/juno/rpc/rpccore"
+	"github.com/NethermindEth/juno/rpc/devnet"
 	rpc "github.com/NethermindEth/juno/rpc/v10"
+	"github.com/NethermindEth/juno/starknet"
+	"github.com/NethermindEth/juno/starknet/compiler"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
 
 func TestCompiledCasm(t *testing.T) {
-	mockCtrl := gomock.NewController(t)
-	defer mockCtrl.Finish()
+	t.Parallel()
+	node := devnet.New(t, rpcVersion)
 
-	rd := mocks.NewMockReader(mockCtrl)
-	handler := rpc.New(rd, nil, nil, nil)
-
-	t.Run("db failure", func(t *testing.T) {
-		rd.EXPECT().HeadState().Return(nil, nil, fmt.Errorf("error"))
-		resp, err := handler.CompiledCasm(felt.NewUnsafeFromString[felt.ClassHash]("0x000"))
-		require.Equal(t, jsonrpc.InternalError, err.Code)
-		require.Zero(t, resp)
-	})
-	t.Run("class doesn't exist", func(t *testing.T) {
-		classHash := felt.NewUnsafeFromString[felt.ClassHash]("0x111")
-
-		mockState := mocks.NewMockStateReader(mockCtrl)
-		mockState.EXPECT().Class(classHash).Return(nil, db.ErrKeyNotFound)
-		rd.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-
-		resp, err := handler.CompiledCasm(classHash)
-		require.Equal(t, rpccore.ErrClassHashNotFound, err)
-		require.Zero(t, resp)
-	})
-	t.Run("deprecated cairo", func(t *testing.T) {
-		classHash := felt.NewUnsafeFromString[felt.ClassHash](
-			"0x5f18f9cdc05da87f04e8e7685bd346fc029f977167d5b1b2b59f69a7dacbfc8",
-		)
-
-		cl := clientFeeder.NewTestClient(t, &networks.Sepolia)
-		fd := adaptfeeder.New(cl)
-
-		class, err := fd.Class(t.Context(), classHash)
+	t.Run("Sierra class", func(t *testing.T) {
+		t.Parallel()
+		expected, err := compiler.NewUnsafe().Compile(t.Context(), devnet.GenesisAccountClass(t))
 		require.NoError(t, err)
 
-		mockState := mocks.NewMockStateReader(mockCtrl)
-		mockState.EXPECT().Class(classHash).Return(&core.DeclaredClassDefinition{Class: class}, nil)
-		rd.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-
-		resp, rpcErr := handler.CompiledCasm(classHash)
-		require.Equal(t, rpccore.ErrClassHashNotFound, rpcErr)
-		require.Zero(t, resp)
+		var got rpc.CompiledCasmResponse
+		params := fmt.Sprintf(`{"class_hash":%q}`, devnet.AccountClassHash.String())
+		node.MustCall(t, "starknet_getCompiledCasm", params, &got)
+		assert.Equal(t, expected.Prime, got.Prime)
+		assert.Equal(t, expected.CompilerVersion, got.CompilerVersion)
+		assert.Equal(t, expected.Bytecode, []felt.Felt(got.Bytecode))
+		assert.JSONEq(t, string(expected.Hints), string(got.Hints))
+		for _, group := range []struct {
+			name string
+			want []starknet.CompiledEntryPoint
+			got  []rpc.EntryPoint
+		}{
+			{"constructor", expected.EntryPoints.Constructor, got.EntryPointsByType.Constructor},
+			{"external", expected.EntryPoints.External, got.EntryPointsByType.External},
+			{"L1 handler", expected.EntryPoints.L1Handler, got.EntryPointsByType.L1Handler},
+		} {
+			require.Len(t, group.got, len(group.want), group.name)
+			for i, want := range group.want {
+				assert.Equal(t, want.Offset, group.got[i].Offset, group.name)
+				assert.Equal(t, *want.Selector, group.got[i].Selector, group.name)
+				assert.Equal(t, want.Builtins, group.got[i].Builtins, group.name)
+			}
+		}
 	})
 
-	t.Run("cairo", func(t *testing.T) {
-		classHash := felt.NewUnsafeFromString[felt.ClassHash]("0x222")
+	for _, test := range []struct {
+		name string
+		hash felt.ClassHash
+	}{
+		{"unknown class", felt.Zero[felt.ClassHash]()},
+		{"Cairo 0 class", devnet.L1HandlerClassHash},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			params := fmt.Sprintf(`{"class_hash":%q}`, test.hash.String())
+			response := node.Call(t, "starknet_getCompiledCasm", params)
+			require.Empty(t, response.Result)
+			assert.JSONEq(t, `{"code":28,"message":"Class hash not found"}`, string(response.Error))
+		})
+	}
+}
 
-		// Create a compiled class with test data
-		casm := core.CasmClass{
-			CompilerVersion: "1.0.0",
-			Prime:           big.NewInt(123),
-			External: []core.CasmEntryPoint{
-				{
-					Offset:   42, // Test the uint64 offset
-					Selector: felt.NewUnsafeFromString[felt.Felt]("0xabc"),
-					Builtins: []string{"range_check"},
-				},
-			},
-			Constructor: []core.CasmEntryPoint{},
-			L1Handler:   []core.CasmEntryPoint{},
-			Bytecode:    []felt.Felt{felt.UnsafeFromString[felt.Felt]("0x123")},
-		}
+func TestCompiledCasmDatabaseFailure(t *testing.T) {
+	t.Parallel()
+	ctrl := gomock.NewController(t)
+	reader := mocks.NewMockReader(ctrl)
+	handler := rpc.New(reader, nil, nil, nil)
+	headError := errors.New("reading head state")
+	reader.EXPECT().HeadState().Return(nil, nil, headError)
 
-		cairoClass := &core.SierraClass{
-			Compiled: &casm,
-		}
-
-		mockState := mocks.NewMockStateReader(mockCtrl)
-		mockState.EXPECT().Class(classHash).Return(&core.DeclaredClassDefinition{Class: cairoClass}, nil)
-		rd.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-
-		resp, rpcErr := handler.CompiledCasm(classHash)
-		require.Nil(t, rpcErr)
-
-		// Verify that the offset is correctly passed as uint64
-		require.Len(t, resp.EntryPointsByType.External, 1)
-		assert.Equal(t, uint64(42), resp.EntryPointsByType.External[0].Offset)
-		assert.Equal(
-			t,
-			felt.UnsafeFromString[felt.Felt]("0xabc"),
-			resp.EntryPointsByType.External[0].Selector,
-		)
-		assert.Equal(t, []string{"range_check"}, resp.EntryPointsByType.External[0].Builtins)
-		assert.Equal(t, fmt.Sprintf("0x%x", big.NewInt(123)), resp.Prime)
-		assert.Equal(t, "1.0.0", resp.CompilerVersion)
-	})
+	result, rpcErr := handler.CompiledCasm(new(felt.Zero[felt.ClassHash]()))
+	require.NotNil(t, rpcErr)
+	assert.Equal(t, jsonrpc.InternalError, rpcErr.Code)
+	assert.Zero(t, result)
 }

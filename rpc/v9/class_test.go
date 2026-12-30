@@ -2,194 +2,125 @@ package rpcv9_test
 
 import (
 	"encoding/json"
-	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/NethermindEth/juno/adapters/adaptfeeder"
+	"github.com/NethermindEth/juno/adapters/sn2core"
 	"github.com/NethermindEth/juno/blockchain/networks"
 	"github.com/NethermindEth/juno/clients/feeder"
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/felt"
 	"github.com/NethermindEth/juno/core/state"
-	"github.com/NethermindEth/juno/db"
-	"github.com/NethermindEth/juno/mocks"
 	"github.com/NethermindEth/juno/rpc/devnet"
-	rpccore "github.com/NethermindEth/juno/rpc/rpccore"
 	rpcv9 "github.com/NethermindEth/juno/rpc/v9"
-	"github.com/NethermindEth/juno/utils/log"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"go.uber.org/mock/gomock"
 )
 
-func TestClass(t *testing.T) {
-	n := &networks.Integration
-	integrationClient := feeder.NewTestClient(t, n)
-	integGw := adaptfeeder.New(integrationClient)
+func TestClassAndClassAt(t *testing.T) {
+	t.Parallel()
+	node := devnet.New(t, rpcVersion)
+	sierra, err := sn2core.AdaptSierraClass(devnet.GenesisAccountClass(t), nil)
+	require.NoError(t, err)
+	gateway := adaptfeeder.New(feeder.NewTestClient(t, &networks.Sepolia))
+	cairo0, err := gateway.Class(t.Context(), &devnet.L1HandlerClassHash)
+	require.NoError(t, err)
 
-	mockCtrl := gomock.NewController(t)
-	t.Cleanup(mockCtrl.Finish)
+	tests := []struct {
+		name    string
+		address felt.Address
+		hash    felt.ClassHash
+		check   func(*testing.T, json.RawMessage)
+	}{
+		{
+			name: "Sierra", address: node.Account(t, "0x101").Address, hash: devnet.AccountClassHash,
+			check: func(t *testing.T, raw json.RawMessage) {
+				t.Helper()
+				var class rpcv9.Class
+				require.NoError(t, json.Unmarshal(raw, &class))
+				assertEqualSierraClass(t, sierra, &class)
+			},
+		},
+		{
+			name: "Cairo 0", address: devnet.L1HandlerAddress, hash: devnet.L1HandlerClassHash,
+			check: func(t *testing.T, raw json.RawMessage) {
+				t.Helper()
+				var result struct {
+					rpcv9.Class
+					ABI json.RawMessage `json:"abi"`
+				}
+				require.NoError(t, json.Unmarshal(raw, &result))
+				result.Class.Abi = result.ABI
+				assertEqualDeprecatedCairoClass(t, cairo0.(*core.DeprecatedCairoClass), &result.Class)
+			},
+		},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			address := fmt.Sprintf(`{"block_id":"latest","contract_address":%q}`, test.address.String())
+			var hash felt.ClassHash
+			node.MustCall(t, "starknet_getClassHashAt", address, &hash)
+			require.Equal(t, test.hash, hash)
 
-	mockReader := mocks.NewMockReader(mockCtrl)
-	mockState := mocks.NewMockStateReader(mockCtrl)
-
-	mockState.EXPECT().Class(gomock.Any()).DoAndReturn(
-		func(classHash *felt.ClassHash) (*core.DeclaredClassDefinition, error) {
-			class, err := integGw.Class(t.Context(), classHash)
-			return &core.DeclaredClassDefinition{Class: class, At: 0}, err
-		}).AnyTimes()
-	mockReader.EXPECT().HeadState().Return(mockState, func() error {
-		return nil
-	}, nil).AnyTimes()
-	mockReader.EXPECT().HeadsHeader().Return(new(core.Header), nil).AnyTimes()
-	handler := rpcv9.New(mockReader, nil, nil, log.NewNopZapLogger())
-
-	latest := blockIDLatest(t)
-
-	t.Run("sierra class", func(t *testing.T) {
-		hash := felt.NewUnsafeFromString[felt.ClassHash](
-			"0x1cd2edfb485241c4403254d550de0a097fa76743cd30696f714a491a454bad5",
-		)
-
-		coreClass, err := integGw.Class(t.Context(), hash)
-		require.NoError(t, err)
-
-		class, rpcErr := handler.Class(&latest, hash)
-		require.Nil(t, rpcErr)
-		sierraClass := coreClass.(*core.SierraClass)
-		assertEqualSierraClass(t, sierraClass, class)
-	})
-
-	t.Run("casm class", func(t *testing.T) {
-		hash := felt.NewUnsafeFromString[felt.ClassHash](
-			"0x4631b6b3fa31e140524b7d21ba784cea223e618bffe60b5bbdca44a8b45be04",
-		)
-
-		coreClass, err := integGw.Class(t.Context(), hash)
-		require.NoError(t, err)
-
-		class, rpcErr := handler.Class(&latest, hash)
-		require.Nil(t, rpcErr)
-
-		deprecatedCairoClass := coreClass.(*core.DeprecatedCairoClass)
-		assertEqualDeprecatedCairoClass(t, deprecatedCairoClass, class)
-	})
-
-	t.Run("state by id error", func(t *testing.T) {
-		mockReader := mocks.NewMockReader(mockCtrl)
-		handler := rpcv9.New(mockReader, nil, nil, log.NewNopZapLogger())
-
-		mockReader.EXPECT().HeadState().Return(nil, nil, db.ErrKeyNotFound)
-
-		_, rpcErr := handler.Class(&latest, new(felt.Zero[felt.ClassHash]()))
-		require.NotNil(t, rpcErr)
-		require.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
-	})
-
-	t.Run("class hash not found error", func(t *testing.T) {
-		mockReader := mocks.NewMockReader(mockCtrl)
-		mockState := mocks.NewMockStateReader(mockCtrl)
-		handler := rpcv9.New(mockReader, nil, nil, log.NewNopZapLogger())
-
-		mockReader.EXPECT().HeadState().Return(mockState, func() error {
-			return nil
-		}, nil)
-		mockState.EXPECT().Class(gomock.Any()).Return(nil, errors.New("class hash not found"))
-
-		_, rpcErr := handler.Class(&latest, new(felt.Zero[felt.ClassHash]()))
-		require.NotNil(t, rpcErr)
-		require.Equal(t, rpccore.ErrClassHashNotFound, rpcErr)
-	})
+			params := fmt.Sprintf(`{"block_id":"latest","class_hash":%q}`, hash.String())
+			var byHash, byAddress json.RawMessage
+			node.MustCall(t, "starknet_getClass", params, &byHash)
+			test.check(t, byHash)
+			node.MustCall(t, "starknet_getClassAt", address, &byAddress)
+			assert.JSONEq(t, string(byHash), string(byAddress))
+		})
+	}
 }
 
-func TestClassAt(t *testing.T) {
-	n := &networks.Integration
-	integrationClient := feeder.NewTestClient(t, n)
-	integGw := adaptfeeder.New(integrationClient)
+func TestClassLookupErrors(t *testing.T) {
+	t.Parallel()
+	node := devnet.New(t, rpcVersion)
+	empty := devnet.NewSepolia(t, rpcVersion, 0)
+	sepolia := devnet.NewSepolia(t, rpcVersion, 4)
 
-	mockCtrl := gomock.NewController(t)
-	t.Cleanup(mockCtrl.Finish)
+	for _, test := range []struct {
+		name, method, params, want string
+		node                       *devnet.Node
+	}{
+		{
+			name: "empty chain", method: "starknet_getClass", node: empty,
+			params: `{"block_id":"latest","class_hash":"0x0"}`,
+			want:   `{"code":24,"message":"Block not found"}`,
+		},
+		{
+			name: "missing class hash", method: "starknet_getClass", node: node.Node,
+			params: `{"block_id":"latest","class_hash":"0x0"}`,
+			want:   `{"code":28,"message":"Class hash not found"}`,
+		},
+		{
+			name: "missing contract", method: "starknet_getClassAt", node: node.Node,
+			params: `{"block_id":"latest","contract_address":"0xdead"}`,
+			want:   `{"code":20,"message":"Contract not found"}`,
+		},
+		{
+			// The Sepolia block 3 fixture deploys this address but has no class file for it.
+			name: "contract with missing class", method: "starknet_getClassAt", node: sepolia,
+			params: `{"block_id":"latest",` +
+				`"contract_address":"0x23be95f90bf41685e18a4356e57b0cfdc1da22bf382ead8b64108353915c1e5"}`,
+			want: `{"code":20,"message":"Contract not found"}`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Parallel()
+			response := test.node.Call(t, test.method, test.params)
+			require.Empty(t, response.Result)
+			assert.JSONEq(t, test.want, string(response.Error))
+		})
+	}
 
-	mockReader := mocks.NewMockReader(mockCtrl)
-	mockState := mocks.NewMockStateReader(mockCtrl)
-
-	deprecatedCairoContractAddress := felt.NewRandom[felt.Address]()
-	deprecatedCairoClassHash := felt.NewUnsafeFromString[felt.ClassHash](
-		"0x4631b6b3fa31e140524b7d21ba784cea223e618bffe60b5bbdca44a8b45be04",
-	)
-
-	cairo1ContractAddress := felt.NewRandom[felt.Address]()
-	sierraClassHash := felt.NewUnsafeFromString[felt.ClassHash](
-		"0x1cd2edfb485241c4403254d550de0a097fa76743cd30696f714a491a454bad5",
-	)
-
-	mockReader.EXPECT().HeadState().Return(mockState, func() error {
-		return nil
-	}, nil).AnyTimes()
-	mockReader.EXPECT().HeadsHeader().Return(new(core.Header), nil).AnyTimes()
-	handler := rpcv9.New(mockReader, nil, nil, log.NewNopZapLogger())
-
-	latest := blockIDLatest(t)
-
-	t.Run("sierra class", func(t *testing.T) {
-		mockState.EXPECT().ContractClassHash(cairo1ContractAddress).Return(*sierraClassHash, nil)
-		mockState.EXPECT().Class(gomock.Any()).DoAndReturn(
-			func(classHash *felt.ClassHash) (*core.DeclaredClassDefinition, error) {
-				class, err := integGw.Class(t.Context(), classHash)
-				return &core.DeclaredClassDefinition{Class: class, At: 0}, err
-			},
-		)
-		coreClass, err := integGw.Class(t.Context(), sierraClassHash)
-		require.NoError(t, err)
-
-		class, rpcErr := handler.ClassAt(&latest, cairo1ContractAddress)
-		require.Nil(t, rpcErr)
-		sierraClass := coreClass.(*core.SierraClass)
-		assertEqualSierraClass(t, sierraClass, class)
-	})
-
-	t.Run("casm class", func(t *testing.T) {
-		mockState.EXPECT().
-			ContractClassHash(deprecatedCairoContractAddress).
-			Return(*deprecatedCairoClassHash, nil)
-		mockState.EXPECT().Class(gomock.Any()).DoAndReturn(
-			func(classHash *felt.ClassHash) (*core.DeclaredClassDefinition, error) {
-				class, err := integGw.Class(t.Context(), classHash)
-				return &core.DeclaredClassDefinition{Class: class, At: 0}, err
-			},
-		)
-		coreClass, err := integGw.Class(t.Context(), deprecatedCairoClassHash)
-		require.NoError(t, err)
-
-		class, rpcErr := handler.ClassAt(&latest, deprecatedCairoContractAddress)
-		require.Nil(t, rpcErr)
-
-		deprecatedCairoClass := coreClass.(*core.DeprecatedCairoClass)
-		assertEqualDeprecatedCairoClass(t, deprecatedCairoClass, class)
-	})
-
-	t.Run("system contracts return contract not found", func(t *testing.T) {
-		for i := range state.SystemContracts {
-			addr := state.SystemContracts[i]
-
-			class, rpcErr := handler.ClassAt(&latest, &addr)
-			require.Nil(t, class)
-			assert.Equal(t, rpccore.ErrContractNotFound, rpcErr)
-		}
-	})
-
-	t.Run("class hash not found is reported as contract not found", func(t *testing.T) {
-		// Contract resolves to a class hash that has no declared class: getClassAt
-		// must return CONTRACT_NOT_FOUND, not CLASS_HASH_NOT_FOUND.
-		danglingAddress := felt.NewRandom[felt.Address]()
-		unknownClassHash := felt.NewUnsafeFromString[felt.ClassHash]("0xcaf3")
-		mockState.EXPECT().ContractClassHash(danglingAddress).Return(*unknownClassHash, nil)
-		mockState.EXPECT().Class(gomock.Eq(unknownClassHash)).Return(nil, db.ErrKeyNotFound)
-
-		class, rpcErr := handler.ClassAt(&latest, danglingAddress)
-		require.Nil(t, class)
-		assert.Equal(t, rpccore.ErrContractNotFound, rpcErr)
-	})
+	for _, address := range state.SystemContracts {
+		params := fmt.Sprintf(`{"block_id":"latest","contract_address":%q}`, address.String())
+		response := node.Call(t, "starknet_getClassAt", params)
+		require.Empty(t, response.Result)
+		assert.JSONEq(t, `{"code":20,"message":"Contract not found"}`, string(response.Error))
+	}
 }
 
 func TestClassHashAtPreConfirmed(t *testing.T) {
@@ -226,7 +157,7 @@ func assertEqualDeprecatedCairoClass(
 	class *rpcv9.Class,
 ) {
 	assert.Equal(t, deprecatedCairoClass.Program, class.Program)
-	assert.Equal(t, deprecatedCairoClass.Abi, class.Abi.(json.RawMessage))
+	assert.JSONEq(t, string(deprecatedCairoClass.Abi), string(class.Abi.(json.RawMessage)))
 
 	require.Equal(t, len(deprecatedCairoClass.L1Handlers), len(class.EntryPoints.L1Handler))
 	for idx := range deprecatedCairoClass.L1Handlers {
