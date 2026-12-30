@@ -73,7 +73,7 @@ func adaptCasmClass(class *core.CasmClass) CompiledCasmResponse {
 		CompilerVersion:        class.CompilerVersion,
 		Bytecode:               class.Bytecode,
 		Hints:                  class.Hints,
-		BytecodeSegmentLengths: collectSegmentLengths(class.BytecodeSegmentLengths),
+		BytecodeSegmentLengths: adaptSegmentLengths(class.BytecodeSegmentLengths),
 	}
 	return result
 }
@@ -88,6 +88,17 @@ func adaptCasmEntryPoints(casmEntryPoints []core.CasmEntryPoint) []EntryPoint {
 		}
 	}
 	return entryPoints
+}
+
+// adaptSegmentLengths flattens the compiler's segment tree into the list the spec
+// carries. A class compiled without segmentation stores the zero value; the field is
+// optional in the spec, so it is omitted instead of being reported as a single
+// zero-length segment.
+func adaptSegmentLengths(segmentLengths core.SegmentLengths) []int {
+	if segmentLengths.Length == 0 && len(segmentLengths.Children) == 0 {
+		return nil
+	}
+	return collectSegmentLengths(segmentLengths)
 }
 
 func collectSegmentLengths(segmentLengths core.SegmentLengths) []int {

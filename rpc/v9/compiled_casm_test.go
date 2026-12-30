@@ -1,8 +1,10 @@
 package rpcv9_test
 
 import (
+	"encoding/json"
 	"fmt"
 	"math/big"
+	"strings"
 	"testing"
 
 	"github.com/NethermindEth/juno/adapters/adaptfeeder"
@@ -105,4 +107,68 @@ func TestCompiledCasm(t *testing.T) {
 		assert.Equal(t, fmt.Sprintf("0x%x", big.NewInt(123)), resp.Prime)
 		assert.Equal(t, "1.0.0", resp.CompilerVersion)
 	})
+}
+
+func TestCompiledCasmBytecodeSegmentLengths(t *testing.T) {
+	tests := []struct {
+		name     string
+		segments core.SegmentLengths
+		want     []int
+	}{
+		{
+			name:     "no segments",
+			segments: core.SegmentLengths{},
+			want:     nil,
+		},
+		{
+			name:     "single segment",
+			segments: core.SegmentLengths{Length: 3},
+			want:     []int{3},
+		},
+		{
+			name: "nested segments",
+			segments: core.SegmentLengths{
+				Children: []core.SegmentLengths{
+					{Length: 1},
+					{Children: []core.SegmentLengths{{Length: 1}, {Length: 1}}},
+				},
+			},
+			want: []int{1, 1, 1},
+		},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			mockCtrl := gomock.NewController(t)
+			rd := mocks.NewMockReader(mockCtrl)
+			handler := rpc.New(rd, nil, nil, nil)
+
+			classHash := felt.NewUnsafeFromString[felt.ClassHash]("0x333")
+			casm := core.CasmClass{
+				CompilerVersion: "1.0.0",
+				Prime:           big.NewInt(123),
+				Bytecode: []felt.Felt{
+					felt.UnsafeFromString[felt.Felt]("0x1"),
+					felt.UnsafeFromString[felt.Felt]("0x2"),
+					felt.UnsafeFromString[felt.Felt]("0x3"),
+				},
+				BytecodeSegmentLengths: test.segments,
+			}
+
+			mockState := mocks.NewMockStateReader(mockCtrl)
+			mockState.EXPECT().Class(classHash).Return(
+				&core.DeclaredClassDefinition{Class: &core.SierraClass{Compiled: &casm}}, nil,
+			)
+			rd.EXPECT().HeadState().Return(mockState, nopCloser, nil)
+
+			resp, rpcErr := handler.CompiledCasm(classHash)
+			require.Nil(t, rpcErr)
+			assert.Equal(t, test.want, resp.BytecodeSegmentLengths)
+
+			encoded, err := json.Marshal(resp)
+			require.NoError(t, err)
+			hasField := strings.Contains(string(encoded), `"bytecode_segment_lengths"`)
+			assert.Equal(t, test.want != nil, hasField)
+		})
+	}
 }
