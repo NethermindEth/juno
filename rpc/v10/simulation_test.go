@@ -14,6 +14,7 @@ import (
 	"github.com/NethermindEth/juno/core/pending"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mocks"
+	"github.com/NethermindEth/juno/rpc/devnet"
 	"github.com/NethermindEth/juno/rpc/rpccore"
 	rpcv10 "github.com/NethermindEth/juno/rpc/v10"
 	"github.com/NethermindEth/juno/utils/log"
@@ -229,6 +230,28 @@ func TestSimulateTransactions(t *testing.T) {
 		require.Equal(t, "123", httpHeader.Get(rpcv10.ExecutionStepsHeader))
 		require.Equal(t, []rpcv10.SimulatedTransaction{}, simulatedTxs.SimulatedTransactions)
 	})
+}
+
+func TestSimulateTransactionsPreConfirmed(t *testing.T) {
+	t.Parallel()
+	node, next := devnet.NewPendingInvokeFixture(t, rpcVersion)
+	fields := map[string]any{
+		"block_id": "latest", "simulation_flags": []string{},
+		"transactions": []json.RawMessage{json.RawMessage(next.String())},
+	}
+	response := node.Call(t, "starknet_simulateTransactions", devnet.JSONParams(t, fields))
+	require.Empty(t, response.Result)
+	devnet.RequireExecutionError(t, response.Error, 0, "nonce")
+
+	fields["block_id"] = "pre_confirmed"
+	var result []struct {
+		Trace map[string]json.RawMessage `json:"transaction_trace"`
+	}
+	node.MustCall(t, "starknet_simulateTransactions", devnet.JSONParams(t, fields), &result)
+	require.Len(t, result, 1)
+	execute := result[0].Trace["execute_invocation"]
+	require.NotEmpty(t, execute)
+	require.NotContains(t, string(execute), "revert_reason")
 }
 
 func TestSimulateTransactionsShouldErrorWithoutSenderAddressOrResourceBounds(t *testing.T) {

@@ -14,6 +14,7 @@ import (
 	"github.com/NethermindEth/juno/core/state"
 	"github.com/NethermindEth/juno/db"
 	"github.com/NethermindEth/juno/mocks"
+	"github.com/NethermindEth/juno/rpc/devnet"
 	"github.com/NethermindEth/juno/rpc/rpccore"
 	rpc "github.com/NethermindEth/juno/rpc/v10"
 	"github.com/NethermindEth/juno/utils/log"
@@ -218,71 +219,31 @@ func TestClassAt(t *testing.T) {
 }
 
 func TestClassHashAtPreConfirmed(t *testing.T) {
-	mockCtrl := gomock.NewController(t)
-	t.Cleanup(mockCtrl.Finish)
-
-	mockReader := mocks.NewMockReader(mockCtrl)
-	mockSyncReader := mocks.NewMockSyncReader(mockCtrl)
-	logger := log.NewNopZapLogger()
-	handler := rpc.New(mockReader, mockSyncReader, nil, logger)
-
-	targetAddress := felt.FromUint64[felt.Address](1234)
-	mockState := mocks.NewMockStateReader(mockCtrl)
-
-	expectedClassHash := felt.NewFromUint64[felt.ClassHash](3)
-
-	//nolint:dupl //  similar structure with nonce test, different endpoint.
-	t.Run("blockID - pre_confirmed", func(t *testing.T) {
-		stateDiff := core.EmptyStateDiff()
-		stateDiff.DeployedContracts[targetAddress] = expectedClassHash
-
-		preConfirmed := pending.PreConfirmed{
-			Block: &core.Block{
-				Header: &core.Header{
-					Number: 2,
-				},
-			},
-			StateUpdate: &core.StateUpdate{
-				StateDiff: &stateDiff,
-			},
-		}
-		mockSyncReader.EXPECT().RequestPreConfirmedChain().Return(mustNewChain(t, &preConfirmed), nil)
-		mockReader.EXPECT().StateAtBlockNumber(preConfirmed.Block.Number-1).
-			Return(mockState, nopCloser, nil)
-
-		preConfirmedID := rpc.BlockIDPreConfirmed()
-		classHash, rpcErr := handler.ClassHashAt(&preConfirmedID, &targetAddress)
-		require.Nil(t, rpcErr)
-		require.Equal(t, expectedClassHash, classHash)
+	t.Parallel()
+	fixture := devnet.NewPreConfirmedReadFixture(t, rpcVersion)
+	for _, update := range []struct {
+		name  string
+		class *felt.ClassHash
+	}{
+		{"first block", fixture.InitialClass},
+		{"delta", fixture.InitialClass},
+		{"replacement", fixture.InitialClass},
+		{"new tip", fixture.TipClass},
+	} {
+		fixture.Advance(t)
+		pending := devnet.JSONParams(t, map[string]any{
+			"block_id": "pre_confirmed", "contract_address": fixture.Contract.String(),
+		})
+		var classHash felt.ClassHash
+		fixture.MustCall(t, "starknet_getClassHashAt", pending, &classHash)
+		assert.Equal(t, *update.class, classHash, update.name)
+	}
+	params := devnet.JSONParams(t, map[string]any{
+		"block_id": "latest", "contract_address": fixture.Contract.String(),
 	})
-
-	//nolint:dupl // shares structure with the nonce tip test but exercises class-hash resolution
-	t.Run("blockID - pre_confirmed multi-block chain returns tip class hash", func(t *testing.T) {
-		oldClassHash := felt.NewFromUint64[felt.ClassHash](42)
-
-		baseStateDiff := core.EmptyStateDiff()
-		baseStateDiff.DeployedContracts[targetAddress] = oldClassHash
-
-		tipStateDiff := core.EmptyStateDiff()
-		tipStateDiff.ReplacedClasses[targetAddress] = expectedClassHash
-
-		baseEntry := &pending.PreConfirmed{
-			Block:       &core.Block{Header: &core.Header{Number: 2}},
-			StateUpdate: &core.StateUpdate{StateDiff: &baseStateDiff},
-		}
-		tipEntry := &pending.PreConfirmed{
-			Block:       &core.Block{Header: &core.Header{Number: 3}},
-			StateUpdate: &core.StateUpdate{StateDiff: &tipStateDiff},
-		}
-		mockSyncReader.EXPECT().RequestPreConfirmedChain().
-			Return(mustNewChain(t, baseEntry, tipEntry), nil)
-		mockReader.EXPECT().StateAtBlockNumber(uint64(1)).Return(mockState, nopCloser, nil)
-
-		preConfirmedID := rpc.BlockIDPreConfirmed()
-		classHash, rpcErr := handler.ClassHashAt(&preConfirmedID, &targetAddress)
-		require.Nil(t, rpcErr)
-		require.Equal(t, expectedClassHash, classHash)
-	})
+	response := fixture.Call(t, "starknet_getClassHashAt", params)
+	require.Empty(t, response.Result)
+	assert.JSONEq(t, `{"code":20,"message":"Contract not found"}`, string(response.Error))
 }
 
 func assertEqualDeprecatedCairoClass(

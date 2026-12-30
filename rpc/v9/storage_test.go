@@ -14,7 +14,6 @@ import (
 	"github.com/NethermindEth/juno/core"
 	"github.com/NethermindEth/juno/core/crypto"
 	"github.com/NethermindEth/juno/core/felt"
-	"github.com/NethermindEth/juno/core/pending"
 	statetestutils "github.com/NethermindEth/juno/core/state/testutils"
 	"github.com/NethermindEth/juno/core/trie"
 	"github.com/NethermindEth/juno/core/trie2"
@@ -24,6 +23,7 @@ import (
 	"github.com/NethermindEth/juno/db/memory"
 	"github.com/NethermindEth/juno/jsonrpc"
 	"github.com/NethermindEth/juno/mocks"
+	"github.com/NethermindEth/juno/rpc/devnet"
 	"github.com/NethermindEth/juno/rpc/rpccore"
 	rpc "github.com/NethermindEth/juno/rpc/v9"
 	"github.com/NethermindEth/juno/sync"
@@ -64,62 +64,27 @@ func TestStorageAt(t *testing.T) {
 		assert.Nil(t, storageValue)
 		assert.Equal(t, rpccore.ErrInternal.CloneWithData(internalErr), rpcErr)
 	})
+}
 
-	expectedStorage := felt.NewFromUint64[felt.Felt](1)
-
-	t.Run("blockID - pre_confirmed", func(t *testing.T) {
-		preConfirmedStateDiff := core.EmptyStateDiff()
-		preConfirmedStateDiff.
-			StorageDiffs[targetAddress] = map[felt.Felt]*felt.Felt{targetSlot: expectedStorage}
-		preConfirmedStateDiff.
-			DeployedContracts[targetAddress] = felt.NewFromUint64[felt.ClassHash](123456789)
-
-		preConfirmed := pending.PreConfirmed{
-			Block: &core.Block{
-				Header: &core.Header{
-					Number: 2,
-				},
-			},
-			StateUpdate: &core.StateUpdate{
-				StateDiff: &preConfirmedStateDiff,
-			},
-		}
-		mockSyncReader.EXPECT().RequestPreConfirmedChain().Return(mustNewChain(t, &preConfirmed), nil)
-		mockReader.EXPECT().StateAtBlockNumber(preConfirmed.Block.Number-1).
-			Return(mockState, nopCloser, nil)
-		preConfirmedID := blockIDPreConfirmed(t)
-		storageValue, rpcErr := handler.StorageAt(&targetAddress, &targetSlot, &preConfirmedID)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedStorage, storageValue)
-	})
-
-	t.Run("blockID - pre_confirmed multi-block chain returns tip storage", func(t *testing.T) {
-		oldStorage := felt.NewFromUint64[felt.Felt](999)
-
-		baseStateDiff := core.EmptyStateDiff()
-		baseStateDiff.StorageDiffs[targetAddress] = map[felt.Felt]*felt.Felt{targetSlot: oldStorage}
-		baseStateDiff.DeployedContracts[targetAddress] = felt.NewFromUint64[felt.ClassHash](123456789)
-
-		tipStateDiff := core.EmptyStateDiff()
-		tipStateDiff.StorageDiffs[targetAddress] = map[felt.Felt]*felt.Felt{targetSlot: expectedStorage}
-
-		baseEntry := &pending.PreConfirmed{
-			Block:       &core.Block{Header: &core.Header{Number: 2}},
-			StateUpdate: &core.StateUpdate{StateDiff: &baseStateDiff},
-		}
-		tipEntry := &pending.PreConfirmed{
-			Block:       &core.Block{Header: &core.Header{Number: 3}},
-			StateUpdate: &core.StateUpdate{StateDiff: &tipStateDiff},
-		}
-		mockSyncReader.EXPECT().RequestPreConfirmedChain().
-			Return(mustNewChain(t, baseEntry, tipEntry), nil)
-		mockReader.EXPECT().StateAtBlockNumber(uint64(1)).Return(mockState, nopCloser, nil)
-
-		preConfirmedID := blockIDPreConfirmed(t)
-		storageValue, rpcErr := handler.StorageAt(&targetAddress, &targetSlot, &preConfirmedID)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedStorage, storageValue)
-	})
+func TestStorageAtPreConfirmed(t *testing.T) {
+	t.Parallel()
+	fixture := devnet.NewPreConfirmedReadFixture(t, rpcVersion)
+	read := func(key, want, stage string) {
+		t.Helper()
+		params := devnet.JSONParams(t, map[string]any{
+			"block_id": "pre_confirmed", "contract_address": fixture.Contract.String(), "key": key,
+		})
+		var value string
+		fixture.MustCall(t, "starknet_getStorageAt", params, &value)
+		assert.Equal(t, want, value, stage)
+	}
+	for _, update := range []struct{ name, value string }{
+		{"first block", "0x1"}, {"delta", "0x2"}, {"replacement", "0x3"}, {"new tip", "0x4"},
+	} {
+		fixture.Advance(t)
+		read("0x1", update.value, update.name)
+	}
+	read("0x2", "0x7", "earlier slot retained at tip")
 }
 
 func TestStorageProof(t *testing.T) {

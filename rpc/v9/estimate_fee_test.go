@@ -13,6 +13,7 @@ import (
 	"github.com/NethermindEth/juno/mocks"
 	"github.com/NethermindEth/juno/rpc/devnet"
 	rpc "github.com/NethermindEth/juno/rpc/v9"
+	"github.com/NethermindEth/juno/starknet"
 	"github.com/NethermindEth/juno/utils/log"
 	"github.com/NethermindEth/juno/vm"
 	"github.com/stretchr/testify/assert"
@@ -219,6 +220,19 @@ func TestEstimateFee(t *testing.T) {
 	})
 }
 
+func TestEstimateFeePreConfirmed(t *testing.T) {
+	t.Parallel()
+	node, next := devnet.NewPendingInvokeFixture(t, rpcVersion)
+
+	response := node.Call(t, "starknet_estimateFee", estimateFeeParams(`"latest"`, `[]`, next))
+	require.Empty(t, response.Result)
+	devnet.RequireExecutionError(t, response.Error, 0, "nonce")
+
+	fees := estimateFee(t, node.Node, `"pre_confirmed"`, `[]`, next)
+	assert.Equal(t, "FRI", fees[0].Unit)
+	assert.False(t, fees[0].OverallFee.IsZero())
+}
+
 func TestEstimateMessageFee(t *testing.T) {
 	t.Parallel()
 	node := devnet.New(t, rpcVersion)
@@ -319,6 +333,47 @@ func TestEstimateMessageFee(t *testing.T) {
 			})
 		}
 	})
+}
+
+func TestEstimateMessageFeePreConfirmed(t *testing.T) {
+	t.Parallel()
+	dev := devnet.New(t, rpcVersion)
+	address := felt.NewFromUint64[felt.Address](0xabc)
+	diff := &starknet.StateDiff{}
+	diff.DeployedContracts = append(diff.DeployedContracts, struct {
+		Address   *felt.Address   `json:"address"`
+		ClassHash *felt.ClassHash `json:"class_hash"`
+	}{address, &devnet.L1HandlerClassHash})
+	source := &devnet.PreConfirmedSource{
+		Number: 2,
+		Latest: devnet.FixturePreConfirmedBlock("deployment", devnet.FixtureInvoke(100), diff),
+	}
+	node := dev.NodeWithPreConfirmedSource(t, rpcVersion, source)
+	node.PollPreConfirmed(t)
+
+	selector := devnet.Selector("deposit")
+	fields := map[string]any{
+		"block_id": "latest",
+		"message": map[string]any{
+			"from_address": "0x8359e4b0152ed5a731162d3c7b0d8d56edb165a0",
+			"to_address":   address.String(), "entry_point_selector": selector.String(),
+			"payload": []string{"0x105", "0x10"},
+		},
+	}
+	response := node.Call(t, "starknet_estimateMessageFee", devnet.JSONParams(t, fields))
+	require.Empty(t, response.Result)
+	var contractError struct {
+		Code    int    `json:"code"`
+		Message string `json:"message"`
+	}
+	require.NoError(t, json.Unmarshal(response.Error, &contractError))
+	assert.Equal(t, 40, contractError.Code)
+	assert.Equal(t, "Contract error", contractError.Message)
+	fields["block_id"] = "pre_confirmed"
+	var fee devnet.FeeEstimate
+	node.MustCall(t, "starknet_estimateMessageFee", devnet.JSONParams(t, fields), &fee)
+	assert.Equal(t, "WEI", fee.Unit)
+	assert.False(t, fee.OverallFee.IsZero())
 }
 
 func TestEstimateMessageFeeAboveMinimumIsUnchanged(t *testing.T) {

@@ -17,6 +17,7 @@ import (
 	statetestutils "github.com/NethermindEth/juno/core/state/testutils"
 	"github.com/NethermindEth/juno/db/memory"
 	"github.com/NethermindEth/juno/sync"
+	"github.com/NethermindEth/juno/sync/preconfirmed"
 	"github.com/NethermindEth/juno/utils/log"
 	"github.com/stretchr/testify/require"
 )
@@ -26,6 +27,23 @@ import (
 // from the feeder fixtures. The fixtures do not hold every class: the node does not store a class
 // with no fixture file, so a call that needs such a class fails.
 func NewSepolia(t testing.TB, version Version, blockCount uint64) *Node {
+	t.Helper()
+	node, _ := newSepolia(t, version, blockCount, nil)
+	return node
+}
+
+// NewSepoliaWithPreConfirmed loads confirmed Sepolia blocks and uses source for pending updates.
+func NewSepoliaWithPreConfirmed(
+	t testing.TB, version Version, blockCount uint64, source preconfirmed.DataSource,
+) *PreConfirmedNode {
+	t.Helper()
+	node, poller := newSepolia(t, version, blockCount, source)
+	return &PreConfirmedNode{Node: node, poller: poller}
+}
+
+func newSepolia(
+	t testing.TB, version Version, blockCount uint64, source preconfirmed.DataSource,
+) (*Node, *preconfirmed.Poller) {
 	t.Helper()
 	network := &networks.Sepolia
 	logger := log.NewNopZapLogger()
@@ -49,9 +67,16 @@ func NewSepolia(t testing.TB, version Version, blockCount uint64) *Node {
 		))
 	}
 
-	synchronizer := sync.New(chain, sync.NewFeederGatewayDataSource(chain, gateway), gateway, logger)
+	var synchronizer sync.Reader = sync.New(
+		chain, sync.NewFeederGatewayDataSource(chain, gateway), gateway, logger,
+	)
+	var poller *preconfirmed.Poller
+	if source != nil {
+		reader := newPreConfirmedReader(t, chain, synchronizer, source, logger)
+		synchronizer, poller = reader, reader.poller
+	}
 	handler := newHandler(chain, synchronizer, network, logger).WithFeeder(client)
-	return newNode(t, version, chain, handler)
+	return newNode(t, version, chain, handler), poller
 }
 
 func fixtureClasses(

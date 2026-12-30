@@ -174,3 +174,36 @@ func TestNewSepolia(t *testing.T) {
 		require.JSONEq(t, `{"code":32,"message":"There are no blocks"}`, string(response.Error))
 	})
 }
+
+func TestExecutePendingTransactions(t *testing.T) {
+	t.Parallel()
+	node := devnet.New(t, version)
+	sender := node.Account(t, "0x101")
+	recipient := felt.FromUint64[felt.Address](0x105)
+	parent := getBlock(t, node.Node, `"latest"`).BlockNumber
+	first := sender.InvokeV3(t, 0, devnet.TransferSTRK(&recipient, 100))
+	second := sender.InvokeV3(t, 1, devnet.TransferSTRK(&recipient, 200))
+
+	node.Submit(t, first)
+	node.ExecutePendingTransactions(t)
+	node.Submit(t, second)
+	node.ExecutePendingTransactions(t)
+	node.ExecutePendingTransactions(t)
+
+	assert.Equal(t, parent, getBlock(t, node.Node, `"latest"`).BlockNumber)
+	confirmedBalance := node.STRKBalance(t, `"latest"`, &recipient)
+	assert.True(t, confirmedBalance.IsZero())
+	assert.Equal(t, felt.FromUint64[felt.Felt](300),
+		node.STRKBalance(t, `"pre_confirmed"`, &recipient))
+
+	finalised := node.MakeBlock(t)
+	assert.Equal(t, parent+1, finalised.Number)
+	assert.Equal(t, uint64(2), finalised.TransactionCount)
+	assert.Equal(t, felt.FromUint64[felt.Felt](300),
+		node.STRKBalance(t, `"latest"`, &recipient))
+	var empty struct {
+		Transactions []felt.TransactionHash `json:"transactions"`
+	}
+	node.MustCall(t, "starknet_getBlockWithTxHashes", `{"block_id":"pre_confirmed"}`, &empty)
+	assert.Empty(t, empty.Transactions)
+}

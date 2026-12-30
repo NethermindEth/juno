@@ -171,7 +171,13 @@ func New(t testing.TB, version Version) *Devnet {
 	return devnet
 }
 
-// MakeBlock makes a block from the transactions in the mempool and returns its header.
+// ExecutePendingTransactions executes queued transactions into the current pre_confirmed block.
+func (d *Devnet) ExecutePendingTransactions(t testing.TB) {
+	t.Helper()
+	require.NoError(t, d.sequencer.ExecutePendingTransactions(t.Context()))
+}
+
+// MakeBlock finalises the current block after executing any remaining queued transactions.
 func (d *Devnet) MakeBlock(t testing.TB) *core.Header {
 	t.Helper()
 	header, err := d.sequencer.RunOnce()
