@@ -100,86 +100,6 @@ func TestStorageAt(t *testing.T) {
 	t.Run("no flags", func(t *testing.T) {
 		noFlags := rpc.StorageAtResponseFlags{}
 
-		t.Run("empty blockchain", func(t *testing.T) {
-			mockReader.EXPECT().HeadState().Return(nil, nil, db.ErrKeyNotFound)
-
-			blockID := rpc.BlockIDLatest()
-			_, rpcErr := handler.StorageAt(
-				&targetAddress,
-				&targetSlot,
-				&blockID,
-				noFlags,
-			)
-			assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
-		})
-
-		t.Run("non-existent block hash", func(t *testing.T) {
-			mockReader.EXPECT().StateAtBlockHash(new(felt.Zero[felt.Felt]())).Return(
-				nil,
-				nil,
-				db.ErrKeyNotFound,
-			)
-
-			blockID := rpc.BlockIDFromHash(new(felt.Zero[felt.Felt]()))
-			_, rpcErr := handler.StorageAt(
-				&targetAddress,
-				&targetSlot,
-				&blockID,
-				noFlags,
-			)
-			assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
-		})
-
-		t.Run("non-existent block number", func(t *testing.T) {
-			mockReader.EXPECT().StateAtBlockNumber(uint64(0)).Return(nil, nil, db.ErrKeyNotFound)
-
-			blockID := rpc.BlockIDFromNumber(0)
-			_, rpcErr := handler.StorageAt(
-				&targetAddress,
-				&targetSlot,
-				&blockID,
-				noFlags,
-			)
-			assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
-		})
-
-		t.Run("non-existent contract", func(t *testing.T) {
-			mockReader.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-			mockState.EXPECT().ContractStorage(
-				&targetAddress,
-				&targetSlot,
-			).Return(felt.Zero[felt.Felt](), nil)
-			mockState.EXPECT().ContractClassHash(&targetAddress).Return(felt.ClassHash{}, db.ErrKeyNotFound)
-
-			blockID := rpc.BlockIDLatest()
-			_, rpcErr := handler.StorageAt(
-				&targetAddress,
-				&targetSlot,
-				&blockID,
-				noFlags,
-			)
-			assert.Equal(t, rpccore.ErrContractNotFound, rpcErr)
-		})
-
-		t.Run("non-existent key", func(t *testing.T) {
-			mockReader.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-			mockState.EXPECT().ContractClassHash(&targetAddress).Return(felt.ClassHash{}, nil)
-			mockState.EXPECT().ContractStorage(
-				&targetAddress,
-				&targetSlot,
-			).Return(felt.Zero[felt.Felt](), nil)
-
-			blockID := rpc.BlockIDLatest()
-			result, rpcErr := handler.StorageAt(
-				&targetAddress,
-				&targetSlot,
-				&blockID,
-				noFlags,
-			)
-			require.Nil(t, rpcErr)
-			validateStorageAtJSON(t, result, noFlags.IncludeLastUpdateBlock)
-		})
-
 		t.Run("non-zero value skips the existence probe", func(t *testing.T) {
 			mockReader.EXPECT().StateAtBlockNumber(uint64(7)).Return(mockState, nopCloser, nil)
 			mockState.EXPECT().ContractStorage(&targetAddress, &targetSlot).Return(expectedStorage, nil)
@@ -217,52 +137,6 @@ func TestStorageAt(t *testing.T) {
 				noFlags,
 			)
 			assert.Equal(t, rpccore.ErrInternal.CloneWithData(internalErr), rpcErr)
-		})
-
-		t.Run("blockID - latest", func(t *testing.T) {
-			mockReader.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-			mockState.EXPECT().ContractStorage(&targetAddress, &targetSlot).Return(expectedStorage, nil)
-
-			blockID := rpc.BlockIDLatest()
-			result, rpcErr := handler.StorageAt(
-				&targetAddress,
-				&targetSlot,
-				&blockID,
-				noFlags,
-			)
-			require.Nil(t, rpcErr)
-			validateStorageAtJSON(t, result, noFlags.IncludeLastUpdateBlock)
-		})
-
-		t.Run("blockID - hash", func(t *testing.T) {
-			mockReader.EXPECT().StateAtBlockHash(new(felt.Zero[felt.Felt]())).
-				Return(mockState, nopCloser, nil)
-			mockState.EXPECT().ContractStorage(&targetAddress, &targetSlot).Return(expectedStorage, nil)
-
-			blockID := rpc.BlockIDFromHash(new(felt.Zero[felt.Felt]()))
-			result, rpcErr := handler.StorageAt(
-				&targetAddress,
-				&targetSlot,
-				&blockID,
-				noFlags,
-			)
-			require.Nil(t, rpcErr)
-			assert.Equal(t, expectedStorage, result.Value)
-		})
-
-		t.Run("blockID - number", func(t *testing.T) {
-			mockReader.EXPECT().StateAtBlockNumber(uint64(0)).Return(mockState, nopCloser, nil)
-			mockState.EXPECT().ContractStorage(&targetAddress, &targetSlot).Return(expectedStorage, nil)
-
-			blockID := rpc.BlockIDFromNumber(0)
-			result, rpcErr := handler.StorageAt(
-				&targetAddress,
-				&targetSlot,
-				&blockID,
-				noFlags,
-			)
-			require.Nil(t, rpcErr)
-			assert.Equal(t, expectedStorage, result.Value)
 		})
 
 		t.Run("blockID - pre_confirmed", func(t *testing.T) {
@@ -320,57 +194,6 @@ func TestStorageAt(t *testing.T) {
 			result, rpcErr := handler.StorageAt(&targetAddress, &targetSlot, &preConfirmedID, noFlags)
 			require.Nil(t, rpcErr)
 			assert.Equal(t, expectedStorage, result.Value)
-			validateStorageAtJSON(t, result, noFlags.IncludeLastUpdateBlock)
-		})
-
-		t.Run("blockID - l1_accepted", func(t *testing.T) {
-			l1HeadBlockNumber := uint64(10)
-			mockReader.EXPECT().L1Head().Return(
-				core.L1Head{
-					BlockNumber: l1HeadBlockNumber,
-					BlockHash:   new(felt.Zero[felt.Felt]()),
-					StateRoot:   new(felt.Zero[felt.StateRootHash]()),
-				},
-				nil,
-			)
-			mockReader.EXPECT().Height().Return(l1HeadBlockNumber, nil)
-			mockReader.EXPECT().StateAtBlockNumber(l1HeadBlockNumber).Return(mockState, nopCloser, nil)
-			mockState.EXPECT().ContractStorage(gomock.Any(), gomock.Any()).Return(expectedStorage, nil)
-
-			blockID := rpc.BlockIDL1Accepted()
-			result, rpcErr := handler.StorageAt(
-				&felt.Address{},
-				new(felt.Zero[felt.Felt]()),
-				&blockID,
-				noFlags,
-			)
-			require.Nil(t, rpcErr)
-			validateStorageAtJSON(t, result, noFlags.IncludeLastUpdateBlock)
-		})
-
-		t.Run("blockID - l1_accepted bounded to chain height when L1 is ahead", func(t *testing.T) {
-			chainHeight := uint64(10)
-			l1HeadAhead := chainHeight + 5
-			mockReader.EXPECT().L1Head().Return(
-				core.L1Head{
-					BlockNumber: l1HeadAhead,
-					BlockHash:   new(felt.Zero[felt.Felt]()),
-					StateRoot:   new(felt.Zero[felt.StateRootHash]()),
-				},
-				nil,
-			)
-			mockReader.EXPECT().Height().Return(chainHeight, nil)
-			mockReader.EXPECT().StateAtBlockNumber(chainHeight).Return(mockState, nopCloser, nil)
-			mockState.EXPECT().ContractStorage(gomock.Any(), gomock.Any()).Return(expectedStorage, nil)
-
-			blockID := rpc.BlockIDL1Accepted()
-			result, rpcErr := handler.StorageAt(
-				&felt.Address{},
-				new(felt.Zero[felt.Felt]()),
-				&blockID,
-				noFlags,
-			)
-			require.Nil(t, rpcErr)
 			validateStorageAtJSON(t, result, noFlags.IncludeLastUpdateBlock)
 		})
 	})

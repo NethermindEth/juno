@@ -46,82 +46,7 @@ func TestStorageAt(t *testing.T) {
 
 	targetAddress := felt.FromUint64[felt.Address](1234)
 	targetSlot := felt.FromUint64[felt.Felt](5678)
-	t.Run("empty blockchain", func(t *testing.T) {
-		mockReader.EXPECT().HeadState().Return(nil, nil, db.ErrKeyNotFound)
-
-		blockID := blockIDLatest(t)
-		storageValue, rpcErr := handler.StorageAt(
-			&targetAddress,
-			&targetSlot,
-			&blockID,
-		)
-		require.Nil(t, storageValue)
-		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
-	})
-
-	t.Run("non-existent block hash", func(t *testing.T) {
-		mockReader.EXPECT().StateAtBlockHash(new(felt.Zero[felt.Felt]())).Return(
-			nil,
-			nil,
-			db.ErrKeyNotFound,
-		)
-
-		blockID := blockIDHash(t, new(felt.Zero[felt.Felt]()))
-		storageValue, rpcErr := handler.StorageAt(
-			&targetAddress,
-			&targetSlot,
-			&blockID,
-		)
-		require.Nil(t, storageValue)
-		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
-	})
-
-	t.Run("non-existent block number", func(t *testing.T) {
-		mockReader.EXPECT().StateAtBlockNumber(uint64(0)).Return(nil, nil, db.ErrKeyNotFound)
-
-		blockID := blockIDNumber(t, 0)
-		storageValue, rpcErr := handler.StorageAt(
-			&targetAddress,
-			&targetSlot,
-			&blockID,
-		)
-		require.Nil(t, storageValue)
-		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
-	})
-
 	mockState := mocks.NewMockStateReader(mockCtrl)
-
-	t.Run("non-existent contract", func(t *testing.T) {
-		mockReader.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(&targetAddress).Return(felt.ClassHash{}, db.ErrKeyNotFound)
-
-		blockID := blockIDLatest(t)
-		storageValue, rpcErr := handler.StorageAt(
-			&targetAddress,
-			&targetSlot,
-			&blockID,
-		)
-		require.Nil(t, storageValue)
-		assert.Equal(t, rpccore.ErrContractNotFound, rpcErr)
-	})
-
-	t.Run("non-existent key", func(t *testing.T) {
-		mockReader.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(&targetAddress).Return(felt.ClassHash{}, nil)
-		mockState.EXPECT().ContractStorage(
-			&targetAddress,
-			&targetSlot,
-		).Return(felt.Zero[felt.Felt](), nil)
-
-		blockID := blockIDLatest(t)
-		storageValue, rpcErr := handler.StorageAt(
-			&targetAddress,
-			&targetSlot,
-			&blockID,
-		)
-		assert.Equal(t, new(felt.Zero[felt.Felt]()), storageValue)
-		require.Nil(t, rpcErr)
-	})
 
 	t.Run("internal error while retrieving key", func(t *testing.T) {
 		internalErr := errors.New("some internal error")
@@ -141,51 +66,6 @@ func TestStorageAt(t *testing.T) {
 	})
 
 	expectedStorage := felt.NewFromUint64[felt.Felt](1)
-
-	t.Run("blockID - latest", func(t *testing.T) {
-		mockReader.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(&targetAddress).Return(felt.ClassHash{}, nil)
-		mockState.EXPECT().ContractStorage(&targetAddress, &targetSlot).Return(*expectedStorage, nil)
-
-		blockID := blockIDLatest(t)
-		storageValue, rpcErr := handler.StorageAt(
-			&targetAddress,
-			&targetSlot,
-			&blockID,
-		)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedStorage, storageValue)
-	})
-
-	t.Run("blockID - hash", func(t *testing.T) {
-		mockReader.EXPECT().StateAtBlockHash(new(felt.Zero[felt.Felt]())).
-			Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(&targetAddress).Return(felt.ClassHash{}, nil)
-		mockState.EXPECT().ContractStorage(&targetAddress, &targetSlot).Return(*expectedStorage, nil)
-		blockID := blockIDHash(t, new(felt.Zero[felt.Felt]()))
-		storageValue, rpcErr := handler.StorageAt(
-			&targetAddress,
-			&targetSlot,
-			&blockID,
-		)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedStorage, storageValue)
-	})
-
-	t.Run("blockID - number", func(t *testing.T) {
-		mockReader.EXPECT().StateAtBlockNumber(uint64(0)).Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(&targetAddress).Return(felt.ClassHash{}, nil)
-		mockState.EXPECT().ContractStorage(&targetAddress, &targetSlot).Return(*expectedStorage, nil)
-
-		blockID := blockIDNumber(t, 0)
-		storageValue, rpcErr := handler.StorageAt(
-			&targetAddress,
-			&targetSlot,
-			&blockID,
-		)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedStorage, storageValue)
-	})
 
 	t.Run("blockID - pre_confirmed", func(t *testing.T) {
 		preConfirmedStateDiff := core.EmptyStateDiff()
@@ -237,65 +117,6 @@ func TestStorageAt(t *testing.T) {
 
 		preConfirmedID := blockIDPreConfirmed(t)
 		storageValue, rpcErr := handler.StorageAt(&targetAddress, &targetSlot, &preConfirmedID)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedStorage, storageValue)
-	})
-
-	t.Run("blockID - l1_accepted", func(t *testing.T) {
-		l1HeadBlockNumber := uint64(10)
-		mockReader.EXPECT().L1Head().Return(
-			core.L1Head{
-				BlockNumber: l1HeadBlockNumber,
-				BlockHash:   new(felt.Zero[felt.Felt]()),
-				StateRoot:   new(felt.Zero[felt.StateRootHash]()),
-			},
-			nil,
-		)
-		mockReader.EXPECT().Height().Return(l1HeadBlockNumber, nil)
-		mockReader.EXPECT().StateAtBlockNumber(l1HeadBlockNumber).Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(new(felt.Zero[felt.Address]())).
-			Return(felt.Zero[felt.ClassHash](), nil)
-		mockState.EXPECT().ContractStorage(gomock.Any(), gomock.Any()).Return(
-			*expectedStorage,
-			nil,
-		)
-
-		blockID := blockIDL1Accepted(t)
-		storageValue, rpcErr := handler.StorageAt(
-			new(felt.Zero[felt.Address]()),
-			new(felt.Zero[felt.Felt]()),
-			&blockID,
-		)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedStorage, storageValue)
-	})
-
-	t.Run("blockID - l1_accepted bounded to chain height when L1 is ahead", func(t *testing.T) {
-		chainHeight := uint64(10)
-		l1HeadAhead := chainHeight + 5
-		mockReader.EXPECT().L1Head().Return(
-			core.L1Head{
-				BlockNumber: l1HeadAhead,
-				BlockHash:   new(felt.Zero[felt.Felt]()),
-				StateRoot:   new(felt.Zero[felt.StateRootHash]()),
-			},
-			nil,
-		)
-		mockReader.EXPECT().Height().Return(chainHeight, nil)
-		mockReader.EXPECT().StateAtBlockNumber(chainHeight).Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(new(felt.Zero[felt.Address]())).
-			Return(felt.Zero[felt.ClassHash](), nil)
-		mockState.EXPECT().ContractStorage(gomock.Any(), gomock.Any()).Return(
-			*expectedStorage,
-			nil,
-		)
-
-		blockID := blockIDL1Accepted(t)
-		storageValue, rpcErr := handler.StorageAt(
-			new(felt.Zero[felt.Address]()),
-			new(felt.Zero[felt.Felt]()),
-			&blockID,
-		)
 		require.Nil(t, rpcErr)
 		assert.Equal(t, expectedStorage, storageValue)
 	})

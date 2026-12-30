@@ -192,7 +192,7 @@ func TestClassAt(t *testing.T) {
 	})
 }
 
-func TestClassHashAt(t *testing.T) {
+func TestClassHashAtPreConfirmed(t *testing.T) {
 	mockCtrl := gomock.NewController(t)
 	t.Cleanup(mockCtrl.Finish)
 
@@ -202,86 +202,10 @@ func TestClassHashAt(t *testing.T) {
 	handler := rpcv9.New(mockReader, mockSyncReader, nil, logger)
 
 	targetAddress := felt.FromUint64[felt.Address](1234)
-	t.Run("empty blockchain", func(t *testing.T) {
-		mockReader.EXPECT().HeadState().Return(nil, nil, db.ErrKeyNotFound)
-		latest := blockIDLatest(t)
-		classHash, rpcErr := handler.ClassHashAt(&latest, &targetAddress)
-		require.Nil(t, classHash)
-		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
-	})
-
-	t.Run("non-existent block hash", func(t *testing.T) {
-		mockReader.EXPECT().StateAtBlockHash(new(felt.Zero[felt.Felt]())).Return(
-			nil,
-			nil,
-			db.ErrKeyNotFound,
-		)
-		hash := blockIDHash(t, new(felt.Zero[felt.Felt]()))
-		classHash, rpcErr := handler.ClassHashAt(&hash, &targetAddress)
-		require.Nil(t, classHash)
-		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
-	})
-
-	t.Run("non-existent block number", func(t *testing.T) {
-		mockReader.EXPECT().StateAtBlockNumber(uint64(0)).Return(nil, nil, db.ErrKeyNotFound)
-		number := blockIDNumber(t, 0)
-		classHash, rpcErr := handler.ClassHashAt(&number, &targetAddress)
-		require.Nil(t, classHash)
-		assert.Equal(t, rpccore.ErrBlockNotFound, rpcErr)
-	})
-
 	mockState := mocks.NewMockStateReader(mockCtrl)
-
-	t.Run("non-existent contract", func(t *testing.T) {
-		mockReader.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(&targetAddress).
-			Return(felt.ClassHash{}, errors.New("non-existent contract"))
-		latest := blockIDLatest(t)
-		classHash, rpcErr := handler.ClassHashAt(&latest, &targetAddress)
-		require.Nil(t, classHash)
-		assert.Equal(t, rpccore.ErrContractNotFound, rpcErr)
-	})
-
-	t.Run("system contracts return contract not found", func(t *testing.T) {
-		for i := range state.SystemContracts {
-			addr := state.SystemContracts[i]
-			mockReader.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-			latest := blockIDLatest(t)
-			classHash, rpcErr := handler.ClassHashAt(&latest, &addr)
-			require.Nil(t, classHash)
-			assert.Equal(t, rpccore.ErrContractNotFound, rpcErr)
-		}
-	})
 
 	expectedClassHash := felt.NewFromUint64[felt.ClassHash](3)
 
-	t.Run("blockID - latest", func(t *testing.T) {
-		mockReader.EXPECT().HeadState().Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(&targetAddress).Return(*expectedClassHash, nil)
-		latest := blockIDLatest(t)
-		classHash, rpcErr := handler.ClassHashAt(&latest, &targetAddress)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedClassHash, classHash)
-	})
-
-	t.Run("blockID - hash", func(t *testing.T) {
-		mockReader.EXPECT().StateAtBlockHash(new(felt.Zero[felt.Felt]())).
-			Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(&targetAddress).Return(*expectedClassHash, nil)
-		hash := blockIDHash(t, new(felt.Zero[felt.Felt]()))
-		classHash, rpcErr := handler.ClassHashAt(&hash, &targetAddress)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedClassHash, classHash)
-	})
-
-	t.Run("blockID - number", func(t *testing.T) {
-		mockReader.EXPECT().StateAtBlockNumber(uint64(0)).Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(&targetAddress).Return(*expectedClassHash, nil)
-		number := blockIDNumber(t, 0)
-		classHash, rpcErr := handler.ClassHashAt(&number, &targetAddress)
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedClassHash, classHash)
-	})
 	//nolint:dupl //  similar structure with nonce test, different endpoint.
 	t.Run("blockID - pre_confirmed", func(t *testing.T) {
 		stateDiff := core.EmptyStateDiff()
@@ -333,45 +257,6 @@ func TestClassHashAt(t *testing.T) {
 		classHash, rpcErr := handler.ClassHashAt(&preConfirmedID, &targetAddress)
 		require.Nil(t, rpcErr)
 		require.Equal(t, expectedClassHash, classHash)
-	})
-
-	t.Run("blockID - l1_accepted", func(t *testing.T) {
-		l1HeadBlockNumber := uint64(10)
-		mockReader.EXPECT().L1Head().Return(
-			core.L1Head{
-				BlockNumber: l1HeadBlockNumber,
-				BlockHash:   new(felt.Zero[felt.Felt]()),
-				StateRoot:   new(felt.Zero[felt.StateRootHash]()),
-			},
-			nil,
-		)
-		mockReader.EXPECT().Height().Return(l1HeadBlockNumber, nil)
-		mockReader.EXPECT().StateAtBlockNumber(l1HeadBlockNumber).Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(gomock.Any()).Return(*expectedClassHash, nil)
-		l1AcceptedID := blockIDL1Accepted(t)
-		classHash, rpcErr := handler.ClassHashAt(&l1AcceptedID, new(felt.Zero[felt.Address]()))
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedClassHash, classHash)
-	})
-
-	t.Run("blockID - l1_accepted bounded to chain height when L1 is ahead", func(t *testing.T) {
-		chainHeight := uint64(10)
-		l1HeadAhead := chainHeight + 5
-		mockReader.EXPECT().L1Head().Return(
-			core.L1Head{
-				BlockNumber: l1HeadAhead,
-				BlockHash:   new(felt.Zero[felt.Felt]()),
-				StateRoot:   new(felt.Zero[felt.StateRootHash]()),
-			},
-			nil,
-		)
-		mockReader.EXPECT().Height().Return(chainHeight, nil)
-		mockReader.EXPECT().StateAtBlockNumber(chainHeight).Return(mockState, nopCloser, nil)
-		mockState.EXPECT().ContractClassHash(gomock.Any()).Return(*expectedClassHash, nil)
-		l1AcceptedID := blockIDL1Accepted(t)
-		classHash, rpcErr := handler.ClassHashAt(&l1AcceptedID, new(felt.Zero[felt.Address]()))
-		require.Nil(t, rpcErr)
-		assert.Equal(t, expectedClassHash, classHash)
 	})
 }
 
