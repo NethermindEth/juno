@@ -835,15 +835,18 @@ func BenchmarkHandleLargeRequest(b *testing.B) {
 	}))
 
 	sizes := []struct {
-		name  string
-		bytes int
+		name    string
+		bytes   int
+		pattern string
 	}{
-		{"1MB", 1 << 20},
-		{"10MB", 10 << 20},
+		{"1MB", 1 << 20, "a"},
+		{"10MB", 10 << 20, "a"},
+		{"1MB_sparse_UTF8", 1 << 20, strings.Repeat("a", 62) + "é"},
+		{"1MB_UTF8", 1 << 20, "👍"},
 	}
 	for _, size := range sizes {
 		b.Run(size.name, func(b *testing.B) {
-			request := `{"jsonrpc":"2.0","method":"echo","params":["` + strings.Repeat("a", size.bytes) + `"],"id":1}`
+			request := `{"jsonrpc":"2.0","method":"echo","params":["` + strings.Repeat(size.pattern, size.bytes/len(size.pattern)) + `"],"id":1}`
 			b.SetBytes(int64(len(request)))
 			b.ResetTimer()
 			var err error
