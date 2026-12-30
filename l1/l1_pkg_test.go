@@ -577,7 +577,8 @@ func TestCatchUpSetsL1HeadOnStart(t *testing.T) {
 	nopLog := log.NewNopZapLogger()
 
 	// catchUpChunkSize = 10. LatestHeight=10, FinalisedHeight=5 => one.
-	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(10), nil).Times(1)
+	// Catch-up, then the reconciliation scan after subscribing.
+	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(10), nil).Times(2)
 	provider.EXPECT().FinalisedHeight(gomock.Any()).Return(uint64(5), nil).AnyTimes()
 
 	backfilled := (&logStateUpdate{l1BlockNumber: 3, l2BlockNumber: 7}).ToStateUpdate()
@@ -618,7 +619,8 @@ func TestCatchUpMultiChunk(t *testing.T) {
 	//   chunk 1: [16, 25]  -> from=16 > finalised=5, continue
 	//   chunk 2: [6,  15]  -> from=6  > finalised=5, continue
 	//   chunk 3: [0,   5]  -> from=0 <= finalised, stop
-	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(25), nil).Times(1)
+	// Catch-up, then the reconciliation scan after subscribing.
+	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(25), nil).Times(2)
 	provider.EXPECT().FinalisedHeight(gomock.Any()).Return(uint64(5), nil).AnyTimes()
 
 	firstEvent := (&logStateUpdate{l1BlockNumber: 20, l2BlockNumber: 50}).ToStateUpdate()
@@ -669,15 +671,17 @@ func TestCatchUpFilterError(t *testing.T) {
 	chain, provider := newCatchUpFixture(t)
 	nopLog := log.NewNopZapLogger()
 
-	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(100), nil).Times(1)
+	// Catch-up, then the reconciliation scan after subscribing.
+	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(100), nil).Times(2)
 	provider.EXPECT().FinalisedHeight(gomock.Any()).Return(uint64(80), nil).AnyTimes()
 
+	// Catch-up fails, and so does the reconciliation scan after subscribing.
 	rpcErr := errors.New("rpc broken")
 	provider.
 		EXPECT().
 		FilterStateUpdate(gomock.Any(), gomock.Any(), gomock.Any()).
 		Return(nil, rpcErr).
-		Times(1)
+		Times(2)
 
 	// Best-effort: catch-up error must NOT terminate Run. It logs and falls
 	// through to the live subscription, which we let idle until ctx expires.
@@ -711,7 +715,8 @@ func TestCatchUpHeadAndCachePartition(t *testing.T) {
 	// single chunk [0, 10]. Five events span the finalised cutoff:
 	//   l1=2,3,5  (<= finalised) → all deleted from cache, l1=5 wins as head
 	//   l1=7,9    (>  finalised) → remain buffered for the live loop
-	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(10), nil).Times(1)
+	// Catch-up, then the reconciliation scan after subscribing.
+	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(10), nil).Times(2)
 	provider.EXPECT().FinalisedHeight(gomock.Any()).Return(uint64(5), nil).AnyTimes()
 
 	finalisedLow := (&logStateUpdate{l1BlockNumber: 2, l2BlockNumber: 20}).ToStateUpdate()
@@ -774,7 +779,8 @@ func TestCatchUpPartialProgressPreserved(t *testing.T) {
 	//                             loop continues to next chunk)
 	//   chunk 2: [1001, 2000] -> errors, catch-up bails out
 	// The chunk-1 event must still be sitting in nonFinalisedLogs after Run.
-	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(3000), nil).Times(1)
+	// Catch-up, then the reconciliation scan after subscribing.
+	provider.EXPECT().LatestHeight(gomock.Any()).Return(uint64(3000), nil).Times(2)
 	provider.EXPECT().FinalisedHeight(gomock.Any()).Return(uint64(2000), nil).AnyTimes()
 
 	chunkOneEvent := (&logStateUpdate{l1BlockNumber: 2500, l2BlockNumber: 42}).ToStateUpdate()

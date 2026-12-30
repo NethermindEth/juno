@@ -23,9 +23,9 @@ func newTestClient(t *testing.T, srv *clienttest.TestServer, opts ...client.Opti
 	return cli
 }
 
-func receiveLogs(t *testing.T, sink <-chan *eth.Log, n int, timeout time.Duration) []*eth.Log {
+func receiveLogs(t *testing.T, sink <-chan *eth.Log, n int) []*eth.Log {
 	t.Helper()
-	deadline := time.After(timeout)
+	deadline := time.After(2 * time.Second)
 	out := make([]*eth.Log, 0, n)
 	for len(out) < n {
 		select {

@@ -24,20 +24,30 @@ type Client struct {
 	catchUpChunkSize      uint64
 	nonFinalisedLogs      map[uint64]*StateUpdate
 	listener              EventListener
+	// scannedHeight is the highest L1 block whose logs eth_getLogs has
+	// returned; 0 means none (L1 genesis holds no Starknet events).
+	scannedHeight uint64
+	committedHead *StateUpdate
 }
 
 var _ service.Service = (*Client)(nil)
 
-// defaultCatchUpChunkSize is the L1 block range per backward eth_getLogs request.
+// defaultCatchUpChunkSize is the L1 block range per eth_getLogs request.
 const defaultCatchUpChunkSize uint64 = 1_000
+
+const (
+	heightCallTimeout    = 30 * time.Second
+	filterCallTimeout    = 60 * time.Second
+	subscribeCallTimeout = 30 * time.Second
+)
 
 // options holds configuration for constructing a l1 client.
 type options struct {
 	EventListener         EventListener
 	ResubscribeDelay      time.Duration
 	PollFinalisedInterval time.Duration
-	// CatchUpChunkSize is the L1 block range per backward eth_getLogs request
-	// during the startup catch-up scan.
+	// CatchUpChunkSize is the L1 block range per eth_getLogs request, both
+	// for the startup catch-up scan and for the live reconciliation scan.
 	CatchUpChunkSize uint64
 }
 
@@ -58,8 +68,8 @@ func WithPollFinalisedInterval(d time.Duration) Option {
 	return func(o *options) { o.PollFinalisedInterval = d }
 }
 
-// WithCatchUpChunkSize sets the L1 block range per backward eth_getLogs request
-// during the startup catch-up scan.
+// WithCatchUpChunkSize sets the L1 block range per eth_getLogs request, both
+// for the startup catch-up scan and for the live reconciliation scan.
 func WithCatchUpChunkSize(size uint64) Option {
 	return func(o *options) { o.CatchUpChunkSize = size }
 }
@@ -109,7 +119,11 @@ func (c *Client) subscribeToUpdates(
 			)
 			return nil
 		case <-timer.C:
-			updateSub, err := c.provider.WatchStateUpdate(ctx, updateChan)
+			// Bounded so an eth_subscribe the provider never answers is retried
+			// instead of stalling the loop; the ctx only covers the handshake.
+			subCtx, cancel := context.WithTimeout(ctx, subscribeCallTimeout)
+			updateSub, err := c.provider.WatchStateUpdate(subCtx, updateChan)
+			cancel()
 			if err == nil {
 				return updateSub
 			}
@@ -240,6 +254,8 @@ func (c *Client) watchL1StateUpdates(ctx context.Context) error {
 	}
 
 	c.logger.Info("Subscribed to L1 updates")
+	// Covers events mined between the catch-up scan and the subscription.
+	c.reconcile(ctx)
 
 	return c.receiveL1StateUpdates(ctx, sub, updateCh)
 }
@@ -272,9 +288,11 @@ func (c *Client) receiveL1StateUpdates(
 			if sub == nil {
 				return nil
 			}
+			c.logger.Info("Resubscribed to L1 updates")
+			c.reconcile(ctx)
 		case <-ticker.C:
-			err := c.setL1Head(ctx)
-			if err != nil {
+			c.reconcile(ctx)
+			if err := c.pollL1Head(ctx); err != nil {
 				return err
 			}
 		}
@@ -297,6 +315,11 @@ func (c *Client) applyStateUpdate(stateUpdate *StateUpdate) {
 				delete(c.nonFinalisedLogs, l1BlockNumber)
 			}
 		}
+		// Rescan the replaced blocks in case the subscription drops before
+		// delivering their new canonical logs.
+		if stateUpdate.L1RefHeight > 0 && stateUpdate.L1RefHeight <= c.scannedHeight {
+			c.scannedHeight = stateUpdate.L1RefHeight - 1
+		}
 	} else {
 		c.nonFinalisedLogs[stateUpdate.L1RefHeight] = stateUpdate
 	}
@@ -315,11 +338,6 @@ func (c *Client) applyStateUpdate(stateUpdate *StateUpdate) {
 // caller (Run) treats the error as best-effort and proceeds to the live
 // subscription, so the partial state is an additive head-start, not a leak.
 func (c *Client) catchUpL1HeadUpdates(ctx context.Context) error {
-	const (
-		heightCallTimeout = 30 * time.Second
-		filterCallTimeout = 60 * time.Second
-	)
-
 	latestCtx, cancelLatest := context.WithTimeout(ctx, heightCallTimeout)
 	latest, err := c.provider.LatestHeight(latestCtx)
 	cancelLatest()
@@ -385,6 +403,8 @@ func (c *Client) catchUpL1HeadUpdates(ctx context.Context) error {
 				foundFinalised = true
 			}
 		}
+		// The first chunk ends at latest, so the forward scan resumes there.
+		c.scannedHeight = max(c.scannedHeight, to)
 		// Stop once we've captured at least one finalised event (so setL1Head
 		// has something to commit) or we've walked back to genesis.
 		if foundFinalised || from == 0 {
@@ -401,6 +421,60 @@ func (c *Client) catchUpL1HeadUpdates(ctx context.Context) error {
 	}
 }
 
+// reconcile fetches the LogStateUpdate events the subscription may have
+// missed (a resubscribe gap, or a subscription that went silent). It is
+// best-effort: a failure leaves scannedHeight in place for the next tick.
+func (c *Client) reconcile(ctx context.Context) {
+	if err := c.scanForward(ctx); err != nil && ctx.Err() == nil {
+		c.logger.Warn(
+			"L1 reconciliation scan failed, retrying on next poll",
+			zap.Uint64("scannedHeight", c.scannedHeight),
+			zap.Error(err),
+		)
+	}
+}
+
+// scanForward may re-apply events the subscription delivered; that is harmless
+// because nonFinalisedLogs is keyed by L1 block.
+func (c *Client) scanForward(ctx context.Context) error {
+	latestCtx, cancelLatest := context.WithTimeout(ctx, heightCallTimeout)
+	latest, err := c.provider.LatestHeight(latestCtx)
+	cancelLatest()
+	if err != nil {
+		return fmt.Errorf("failed to get latest height: %w", err)
+	}
+
+	from := c.scannedHeight + 1
+	if c.scannedHeight == 0 {
+		// Catch-up never reached latest; look back one chunk, not to genesis.
+		from = 0
+		if latest+1 > c.catchUpChunkSize {
+			from = latest + 1 - c.catchUpChunkSize
+		}
+	}
+	for from <= latest {
+		to := min(from+c.catchUpChunkSize-1, latest)
+		filterCtx, cancelFilter := context.WithTimeout(ctx, filterCallTimeout)
+		events, err := c.provider.FilterStateUpdate(filterCtx, from, to)
+		cancelFilter()
+		if err != nil {
+			return err
+		}
+		for _, ev := range events {
+			c.applyStateUpdate(ev)
+		}
+		c.scannedHeight = to
+		from = to + 1
+	}
+	return nil
+}
+
+func (c *Client) fetchFinalisedHeight(ctx context.Context) (uint64, error) {
+	callCtx, cancel := context.WithTimeout(ctx, heightCallTimeout)
+	defer cancel()
+	return c.provider.FinalisedHeight(callCtx)
+}
+
 // finalisedHeight blocks until the L1 finalised height is retrieved. If
 // context is cancelled, returns false
 func (c *Client) finalisedHeight(ctx context.Context) (uint64, bool) {
@@ -412,10 +486,7 @@ func (c *Client) finalisedHeight(ctx context.Context) (uint64, bool) {
 		case <-ctx.Done():
 			return 0, false
 		case <-timer.C:
-			const finalisedHeightTimeout = 30 * time.Second
-			callCtx, cancel := context.WithTimeout(ctx, finalisedHeightTimeout)
-			finalisedHeight, err := c.provider.FinalisedHeight(callCtx)
-			cancel()
+			finalisedHeight, err := c.fetchFinalisedHeight(ctx)
 			if err == nil {
 				return finalisedHeight, true
 			}
@@ -428,12 +499,31 @@ func (c *Client) finalisedHeight(ctx context.Context) (uint64, bool) {
 	}
 }
 
+// setL1Head retries until the finalised height is known; the one-shot
+// catch-up paths rely on it to write a head before returning.
 func (c *Client) setL1Head(ctx context.Context) error {
 	finalisedHeight, found := c.finalisedHeight(ctx)
 	if !found {
 		return nil
 	}
+	return c.commitL1Head(finalisedHeight)
+}
 
+// pollL1Head makes one attempt per tick, so a failing "finalized" call
+// cannot keep the receive loop from draining updates and resubscribing.
+func (c *Client) pollL1Head(ctx context.Context) error {
+	finalisedHeight, err := c.fetchFinalisedHeight(ctx)
+	if err != nil {
+		c.logger.Debug(
+			"Failed to retrieve L1 finalised height, retrying on next poll",
+			zap.Error(err),
+		)
+		return nil
+	}
+	return c.commitL1Head(finalisedHeight)
+}
+
+func (c *Client) commitL1Head(finalisedHeight uint64) error {
 	// Get max finalised Starknet head.
 	var maxFinalisedNumber uint64
 	var maxFinalisedHead *StateUpdate
@@ -451,6 +541,11 @@ func (c *Client) setL1Head(ctx context.Context) error {
 	if maxFinalisedHead == nil {
 		return nil
 	}
+	// A reconciliation scan can return events at or below the committed head;
+	// L2 block numbers only grow on L1, so this keeps the head monotonic.
+	if c.committedHead != nil && maxFinalisedHead.L2BlockNumber <= c.committedHead.L2BlockNumber {
+		return nil
+	}
 
 	head := &core.L1Head{
 		BlockNumber: maxFinalisedHead.L2BlockNumber,
@@ -463,6 +558,7 @@ func (c *Client) setL1Head(ctx context.Context) error {
 			head.BlockNumber, head.StateRoot.String(), err,
 		)
 	}
+	c.committedHead = maxFinalisedHead
 	c.listener.OnNewL1Head(head)
 	c.logger.Info(
 		"Updated l1 head",

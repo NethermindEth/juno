@@ -109,7 +109,7 @@ func (c *Client) redial(ctx context.Context, stale *wsTransport) (*wsTransport, 
 			if c.ctx.Err() != nil {
 				return nil, ErrClosed
 			}
-			c.opts.logger.Warn("redial failed", zap.Error(err))
+			c.opts.logger.Debug("redial failed", zap.Error(err))
 			return nil, fmt.Errorf("redialing: %w", err)
 		}
 		c.mu.Lock()
