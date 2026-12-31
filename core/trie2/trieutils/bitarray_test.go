@@ -2383,3 +2383,13 @@ func TestXor(t *testing.T) {
 		t.Errorf("reused.Xor() = %v, want %v", reused, want)
 	}
 }
+
+func TestSetUint64Reused(t *testing.T) {
+	want := NewBitArray(100, 0b101)
+
+	reused := new(BitArray).Ones(251)
+	reused.SetUint64(100, 0b101)
+	if !reused.Equal(&want) {
+		t.Errorf("reused.SetUint64() = %v, want %v", reused, &want)
+	}
+}
