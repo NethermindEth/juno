@@ -648,6 +648,7 @@ func (b *BitArray) SetBytes(length uint8, data []byte) *BitArray {
 // Sets the bit array to the uint64 representation of a bit array.
 func (b *BitArray) SetUint64(length uint8, data uint64) *BitArray {
 	b.words[0] = data
+	b.words[1], b.words[2], b.words[3] = 0, 0, 0
 	b.len = length
 	b.truncateToLength()
 	return b
